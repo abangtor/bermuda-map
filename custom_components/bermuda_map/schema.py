@@ -75,6 +75,8 @@ def options(data):
         "reference_rssi": (-110, -20),
         "noise": (2, 20),
         "max_speed": (0.1, 10),
+        "tracking_memory": (0.5, 10),
+        "reacquire_updates": (2, 8),
         "trail_length": (0, 300),
         "floor_loss": (0, 40),
     }
@@ -90,6 +92,7 @@ def options(data):
             result[key] = value
         else:
             result[key] = number(value, *bounds[key])
+    result["reacquire_updates"] = integer(result["reacquire_updates"], 2, 8)
     result["trail_length"] = integer(result["trail_length"], 0, 300)
     return result
 

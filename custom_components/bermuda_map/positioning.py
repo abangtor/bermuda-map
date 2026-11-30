@@ -1,13 +1,14 @@
-"""Bounded RSSI grid posterior with wall loss, temporal prior and uncertainty."""
+"""Robust RSSI likelihood and map-constrained sequential histogram tracking."""
 
 from array import array
 from collections import OrderedDict
 from copy import deepcopy
 from dataclasses import replace
-from math import ceil, exp, hypot, log10, sqrt
+from math import ceil, exp, hypot, log, log10, log1p, sqrt
 from statistics import median
 
 from .geometry import crossing, inside, search_bounds, spread, walkable
+from .tracking import NavigationGrid
 
 
 def prediction(point, scanner, floor, options, reference):
@@ -34,10 +35,6 @@ def prediction(point, scanner, floor, options, reference):
     )
 
 
-def huber(r):
-    r = abs(r)
-    return 0.5 * r * r if r <= 1.5 else 1.5 * (r - 0.75)
-
 
 class PositionEngine:
     """Worker-owned state; immutable source snapshots cross the HA thread boundary."""
@@ -45,6 +42,7 @@ class PositionEngine:
     def __init__(self, cache_limit=48 * 1024 * 1024):
         self.cache_limit = cache_limit
         self.floor_engines = {}
+        self.navigation = {}
         self.rssi_windows = {}
         self.cache = OrderedDict()
         self.cache_bytes = 0
@@ -99,6 +97,7 @@ class PositionEngine:
             self.history.clear()
             self.rssi_windows.clear()
             self.floor_engines.clear()
+            self.navigation.clear()
             self.revision = revision
         options = model["options"]
         results = {}
@@ -169,25 +168,40 @@ class PositionEngine:
             if old and signature == old["signature"]:
                 results[target["id"]] = {**old["result"], "age": round(age, 1)}
                 continue
-            filtered = []
+            previous_stamps = dict(old["signature"]) if old else {}
+            new_readings = sum(o.stamp > previous_stamps.get(o.scanner_id, 0) for o in obs)
+            filtered, noise = [], {}
+            memory = options.get("tracking_memory", 3.0)
             for observation in obs:
                 key = (observation.target_id, observation.scanner_id)
-                window = [
-                    pair
-                    for pair in self.rssi_windows.get(key, [])
-                    if now - pair[0] <= options["max_age"]
-                ]
+                state = self.rssi_windows.get(key, {})
+                window = [pair for pair in state.get("samples", [])
+                          if now - pair[0] <= min(options["max_age"], 4.0)]
                 if not window or observation.stamp > window[-1][0]:
                     window.append((observation.stamp, observation.rssi))
-                window = window[-3:]
-                self.rssi_windows[key] = window
-                filtered.append(
-                    replace(observation, rssi=median(value for _, value in window))
-                )
+                window = window[-5:]
+                center = median(value for _, value in window)
+                jitter = 1.4826 * median(abs(value-center) for _,value in window)
+                delta = observation.stamp - state.get("stamp", observation.stamp - 10)
+                alpha = 1 - exp(-max(0, delta) / max(.25, memory / 3))
+                estimate = state.get("filtered", center)
+                if delta > 0:
+                    estimate += alpha * (center - estimate)
+                self.rssi_windows[key] = dict(samples=window, stamp=observation.stamp,
+                                              filtered=estimate)
+                noise[observation.scanner_id] = sqrt(options["noise"] ** 2 + min(15, jitter) ** 2)
+                filtered.append(replace(observation, rssi=estimate))
             obs = filtered
-            grid = self.grid(
-                floor, options["resolution"], options.get("outside_margin", 0)
-            )
+            key = (floor["id"], options["resolution"], options.get("outside_margin", 0))
+            if key not in self.navigation:
+                points = self.grid(floor, options["resolution"], options.get("outside_margin", 0))
+                navigation = NavigationGrid(points, floor, options["resolution"],
+                    options.get("outside_margin", 0), stop)
+                if stop.is_set():
+                    return results
+                self.navigation[key] = navigation
+            nav = self.navigation[key]
+            grid = nav.points
             if not grid:
                 base["status"] = "no_walkable_space"
                 results[target["id"]] = base
@@ -200,37 +214,68 @@ class PositionEngine:
                 if values is None:
                     return results
                 predicted.append((o, values))
-            scores = []
             previous = old["result"] if old else None
-            dt = stamp - old["stamp"] if old else 999
-            use_prior = (
-                previous
-                and previous["x"] is not None
-                and 0 < dt < options["max_age"]
-                and previous["status"] in ("tracking", "uncalibrated")
-            )
-            sigma = max(1.0, options["max_speed"] * dt) if use_prior else 0
-            for index, point in enumerate(grid):
+            anchor = old.get("anchor") if old else None
+            dt = max(.05, now - old["clock"]) if old else 999
+            use_prior = bool(anchor and old.get("posterior") is not None
+                and dt < options["max_age"] and now-old["stamp"] < options["max_age"])
+            age_weights = [exp(-max(0, now-o.stamp) / max(1, options["max_age"] / 2)) for o in obs]
+
+            def radio_cost(values):
+                residuals = [o.rssi-v-target["reference_rssi"] for o,v in zip(obs, values)]
+                # A tightly regularized common power offset absorbs modest body/orientation
+                # changes; it must not explain away the scanner-to-scanner wall pattern.
+                bias = max(-6, min(6, sum(w*max(-12, min(12, r)) for w,r in zip(age_weights,residuals)) /
+                    (sum(age_weights) + (options["noise"] / 3) ** 2))) if len(obs)>=4 else 0
+                cost = .5 * (bias / 3) ** 2
+                cost += sum(w * 2.5 * log1p(((r-bias)/noise[o.scanner_id]) ** 2 / 4)
+                            for o,w,r in zip(obs,age_weights,residuals))
+                return cost, bias
+
+            radio_scores = []
+            for index in range(len(grid)):
                 if index % 128 == 0 and stop.is_set():
                     return results
-                cost = 0.0
-                for o, values in predicted:
-                    weight = max(0.1, 1 - (now - o.stamp) / options["max_age"])
-                    cost += weight * huber(
-                        (o.rssi - (values[index] + target["reference_rssi"]))
-                        / options["noise"]
-                    )
-                if use_prior:
-                    distance = hypot(point[0] - previous["x"], point[1] - previous["y"])
-                    cost += min(8, 0.5 * (distance / sigma) ** 2)
-                    if crossing(
-                        (previous["x"], previous["y"]),
-                        point,
-                        floor["walls"],
-                        movement=True,
-                    ):
-                        cost += 4
-                scores.append(cost)
+                radio_scores.append(radio_cost([values[index] for _,values in predicted])[0])
+            global_best = min(range(len(grid)), key=radio_scores.__getitem__)
+            distances, prior = {}, {}
+            recovery = None
+            reacquiring = False
+            reacquired = False
+            if use_prior:
+                budget = max(options["resolution"] * 1.5, options["max_speed"] * dt)
+                distances = nav.reachable(anchor, budget, stop)
+                prior = nav.prior(old["posterior"], distances, dt, memory, stop)
+                if stop.is_set():
+                    return results
+                local_best = min(distances, key=radio_scores.__getitem__) if distances else None
+                mismatch = local_best is None or (global_best not in distances and
+                    radio_scores[local_best] - radio_scores[global_best] > max(2.5, len(obs)*.5))
+                if mismatch:
+                    point = grid[global_best]
+                    last = old.get("recovery")
+                    consistent = last and hypot(point[0]-last["point"][0],point[1]-last["point"][1]) < max(2,options["resolution"]*3)
+                    recovery = {"point": point, "count": last["count"] if consistent else 0,
+                                "since": last["since"] if consistent else now}
+                    if new_readings >= min(2,len(obs)):
+                        recovery["count"] += 1
+                    reacquired = (recovery["count"] >= options.get("reacquire_updates",3)
+                                  and now-recovery["since"] >= 2 and len(obs)>=3)
+                    if reacquired:
+                        use_prior = False
+                        recovery = None
+                    else:
+                        reacquiring = True
+            # Only the fraction of genuinely new receiver observations reinforces history.
+            novelty = max(1 / max(1,len(obs)), new_readings / max(1,len(obs)))
+            scores = [score * novelty - log(max(prior.get(i,0),1e-300))
+                      if use_prior and i in distances else
+                      float("inf") if use_prior else score
+                      for i,score in enumerate(radio_scores)]
+            if use_prior and not distances:
+                # No legal continuation: do not produce a through-wall jump while waiting.
+                scores = list(radio_scores)
+                reacquiring = True
             best = min(range(len(grid)), key=scores.__getitem__)
             minimum = scores[best]
             weights = [exp(min(0, minimum - score)) for score in scores]
@@ -255,7 +300,8 @@ class PositionEngine:
                 > max(2, options["resolution"] * 3)
                 and scores[i] - minimum < 0.35
             ]
-            enough = spread([placements[o.scanner_id] for o in obs])
+            usable = [placements[o.scanner_id] for o,w in zip(obs,age_weights) if w >= .35]
+            enough = spread(usable)
             status = (
                 "insufficient_geometry"
                 if not enough
@@ -284,45 +330,29 @@ class PositionEngine:
                     )
                 ]
 
-                def local_cost(p):
-                    cost = sum(
-                        max(0.1, 1 - (now - o.stamp) / options["max_age"])
-                        * huber(
-                            (
-                                o.rssi
-                                - prediction(
-                                    p,
-                                    placements[o.scanner_id],
-                                    floor,
-                                    options,
-                                    target["reference_rssi"],
-                                )
-                            )
-                            / options["noise"]
-                        )
-                        for o in obs
-                    )
-                    if use_prior:
-                        cost += min(
-                            8,
-                            0.5
-                            * (
-                                hypot(p[0] - previous["x"], p[1] - previous["y"])
-                                / sigma
-                            )
-                            ** 2,
-                        )
-                        if crossing(
-                            (previous["x"], previous["y"]),
-                            p,
-                            floor["walls"],
-                            movement=True,
-                        ):
-                            cost += 4
-                    return cost
-
+                if use_prior and distances:
+                    refined = [p for p in refined if nav.clear(bestpoint,p)
+                        and nav.clear(anchor,p)
+                        and hypot(p[0]-anchor[0],p[1]-anchor[1]) <= budget]
+                else:
+                    refined = [p for p in refined if nav.clear(bestpoint,p)]
                 if refined:
-                    bestpoint = min(refined, key=local_cost)
+                    # Keep temporal posterior's winning cell; refine only locally, never
+                    # shortcut a doorway or hop a wall to improve the radio residual.
+                    bestpoint = min(refined, key=lambda p: radio_cost([
+                        prediction(p,placements[o.scanner_id],floor,options,0) for o in obs])[0])
+            # Motion smoothing cannot turn uncertain radio data into false precision.
+            radio_minimum = radio_scores[global_best]
+            radio_weights = [exp(min(0,radio_minimum-value)) for value in radio_scores]
+            radio_mass, radio_region = 0.0, []
+            radio_total = sum(radio_weights)
+            for i in sorted(range(len(grid)), key=radio_weights.__getitem__, reverse=True):
+                radio_region.append(grid[i])
+                radio_mass += radio_weights[i]
+                if radio_mass >= radio_total * .8:
+                    break
+            uncertainty = max(uncertainty, max(hypot(q[0]-bestpoint[0],q[1]-bestpoint[1])
+                for q in radio_region) + options["resolution"])
             room_masses = [
                 (
                     sum(
@@ -349,7 +379,11 @@ class PositionEngine:
             trail = (
                 list(old["result"]["trail"]) if old and dt < options["max_age"] else []
             )
-            if enough:
+            if reacquired:
+                trail = []
+            if enough and not reacquiring and use_prior and best in distances and not nav.clear(anchor,bestpoint):
+                trail.extend([round(x,2),round(y,2)] for x,y in nav.route(best))
+            if enough and not reacquiring:
                 trail.append([round(bestpoint[0], 2), round(bestpoint[1], 2)])
             limit = options["trail_length"]
             trail = trail[-limit:] if limit else []
@@ -361,10 +395,10 @@ class PositionEngine:
                         and 0 <= bestpoint[1] <= floor["height"]
                     )
                 )
-                if enough
+                if enough and not reacquiring
                 else None,
-                x=round(bestpoint[0], 2) if enough else None,
-                y=round(bestpoint[1], 2) if enough else None,
+                x=round(bestpoint[0], 2) if enough and not reacquiring else None,
+                y=round(bestpoint[1], 2) if enough and not reacquiring else None,
                 uncertainty=round(uncertainty, 2),
                 quality="low"
                 if status != "tracking" or uncertainty > 4
@@ -385,7 +419,22 @@ class PositionEngine:
                     [round(grid[i][0], 2), round(grid[i][1], 2)]
                     for i in ([best] + alternatives[:1])
                 ],
-                model_cost=round(minimum / max(1, len(obs)), 4),
+                model_cost=round(radio_scores[best] / max(1, len(obs)), 4),
+                tracking_state="reacquiring" if reacquiring else "reacquired" if reacquired else "map_constrained" if use_prior else "initializing",
+                walls_used=len(floor["walls"]),
+                wall_loss_max=round(max(crossing(bestpoint,(placements[o.scanner_id]["x"],placements[o.scanner_id]["y"]),floor["walls"]) for o in obs),2),
+                radio_bias=round(radio_cost([prediction(bestpoint,placements[o.scanner_id],floor,options,0) for o in obs])[1],2),
+                scanner_diagnostics=[{
+                    "scanner_id": o.scanner_id,
+                    "wall_loss": round(crossing(bestpoint,(placements[o.scanner_id]["x"],placements[o.scanner_id]["y"]),floor["walls"]),2),
+                    "residual": round(o.rssi-prediction(bestpoint,placements[o.scanner_id],floor,options,target["reference_rssi"]),2),
+                    "noise": round(noise[o.scanner_id],2),
+                    "weight": round(weight,3),
+                } for o,weight in zip(obs,age_weights)],
+                effective_contributors=len(usable),
+                new_readings=new_readings,
+                reachable_cells=len(distances) if use_prior else len(grid),
+                recovery_updates=recovery["count"] if recovery else 0,
                 residual_rms=round(
                     sqrt(
                         sum(
@@ -407,9 +456,16 @@ class PositionEngine:
                     2,
                 ),
             )
+            if reacquiring:
+                base.update(status="reacquiring", area=None, area_id=None, room_id=None,
+                            trail=[], quality="low")
             self.history[target["id"]] = {
                 "signature": signature,
                 "stamp": stamp,
+                "clock": now,
+                "anchor": (anchor if reacquiring else tuple(bestpoint)) if enough else None,
+                "posterior": array("f", (w / total for w in weights)),
+                "recovery": recovery,
                 "result": base,
             }
             results[target["id"]] = base

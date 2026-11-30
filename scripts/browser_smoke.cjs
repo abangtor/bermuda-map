@@ -21,7 +21,7 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await page.evaluate(async () => {
       await import('/panel.js');await import('/card.js');
       const scanners=[[1,1],[9,1],[1,7]].map(([x,y],i)=>({id:`scanner-${i}`,name:`Scanner ${i}`,floor_id:'ground',x,y,z:1.2,offset:0}));
-      const map={schema_version:1,revision:0,name:'Synthetic',options:{max_age:15,resolution:.5,reference_rssi:-65,path_loss:2.5,beacon_height:1,noise:6,max_speed:2,interval:2,entity_interval:10,trail_length:60,allow_viewers:false,floor_loss:12,floor_loss_calibrated:false},
+      const map={schema_version:1,revision:0,name:'Synthetic',options:{max_age:15,resolution:.5,reference_rssi:-65,path_loss:2.5,beacon_height:1,noise:6,max_speed:2,tracking_memory:3,reacquire_updates:3,interval:2,entity_interval:10,trail_length:60,allow_viewers:false,floor_loss:12,floor_loss_calibrated:false},
         floors:[{id:'ground',name:'Synthetic floor',width:10,height:8,elevation:0,ha_floor_id:'',background:null,rooms:[],walls:[],walkable:[],excluded:[]}],scanners,
         targets:[{id:'beacon-a',name:'Synthetic beacon',floor_id:'ground',color:'#ffb74d',reference_rssi:-65,calibrated:true}]};
       const live={source_ok:true,map_revision:0,positions:{'beacon-a':{x:4,y:4,floor_id:'ground',status:'tracking',uncertainty:2,age:1,contributors:3,trail:[[3,4],[4,4]]}},readings:scanners.map(s=>({target_id:'beacon-a',scanner_id:s.id,rssi:-65,age:1})),calibration:null};
@@ -49,6 +49,14 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(viewport.page<=viewport.viewport+1,`Parent page overflows: ${JSON.stringify(viewport)}`);
     assert.equal(await panel.locator('svg [data-kind="scanner"]').count(),3);
     assert.equal(await panel.locator('svg [data-kind="target"]').count(),1);
+    // Wall/motion diagnostics and tunable stability appear without extra entities.
+    await panel.evaluate(p=>{
+      const pos=p.live.positions['beacon-a'];pos.tracking_state='map_constrained';pos.walls_used=1;pos.wall_loss_max=12;
+      pos.scanner_diagnostics=[{scanner_id:'scanner-0',wall_loss:12,residual:2,noise:6,weight:1}];
+      p.updateLive();
+      for(const d of p.shadowRoot.querySelectorAll('details'))if(d.querySelector('table'))d.open=true;
+    });
+    assert.ok((await panel.locator('aside').innerText()).includes('max signal loss 12 dB'));
     // Placement picker excludes every floor, refreshes after placement/undo/removal,
     // and cannot silently relocate a scanner when a stale selection survives.
     const picker=panel.getByRole('combobox',{name:'Unplaced scanners'});

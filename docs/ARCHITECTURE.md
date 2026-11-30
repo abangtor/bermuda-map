@@ -148,7 +148,7 @@ range. Wall segments model effective crossing loss. Thickness is metadata initia
 into an unvalidated physical RF model. Handle vertex intersections without double-counting adjacent
 segments; openings replace the relevant wall portion rather than adding a second penalty.
 
-Robust RSSI residuals (e.g. Huber), age/noise weights and capped contributions produce log likelihood.
+Robust RSSI residuals (Student-t since dev.9), age/noise weights and capped contributions produce log likelihood.
 Do not overcount correlated observations or punish absent scanners as proof of distance by default.
 Combine with a predicted temporal prior, mask excluded cells and normalize with log-sum-exp.
 Keep multiple modes; report ambiguous when separated regions have similar probability.
@@ -252,3 +252,40 @@ The editor marks a pending spot without starting capture. Explicit Start recordi
 existing capture command. Browser monotonic elapsed time animates only the ring; backend
 capturing/last_capture remains authoritative for movement permission. The overlay remains
 visible with controls hidden and is floor-scoped. Timers stop on completion/cancel/disconnect.
+
+## dev.9 sequential wall-aware tracking
+
+`tracking.py` separates radio propagation from motion. Passable intervals are subtracted from
+movement barriers; closed endpoint/collinear tests prevent corner shortcuts. An indexed lazy
+8-neighbour grid checks the entire segment against excluded and union-of-walkable geometry.
+Off-map permission changes at the map frame, not at an arbitrary image edge. Each floor shares
+a graph between targets, invalidated with model/source generation. Grid stays <=20k nodes;
+bucket references are capped at 200k (large/remainder segments use a fallback list). Cancellation
+is checked during construction/search and partial graphs are never cached.
+
+Prediction maintains per-target histogram mass, diffuses over clear graph edges (<=8 steps,
+2048 retained diffusion cells), and includes reachable-space exploration to avoid freezing a
+mode. Dijkstra reach uses elapsed time and configured speed plus a cell-size allowance. Closed
+walls are not merely a cost. The displayed anchor also constrains continuity so a secondary
+hypothesis cannot teleport the dot across a solid wall. Refinement uses clear segments; trails
+include route waypoints when needed. Full stored posterior is one float array/grid/target.
+
+A bounded four-second/five-observation median+time filter and MAD noise estimates precede
+Student-t scoring. Age weights reduce stale receiver influence, and geometry needs at least
+three noncollinear sufficiently weighted receivers. With >=4 receivers a regularized +/-6 dB
+common nuisance offset absorbs some shared signal-power changes, without changing calibrated
+wall/receiver parameters. Measurement reinforcement is scaled by genuinely new receiver count;
+an identical signature does not re-filter/reinforce or append a trail. Async stamps no longer
+drop the prior when the maximum timestamp stays unchanged.
+
+Contradictory evidence outside legal reach increments a spatially consistent recovery proposal
+only on multi-receiver fresh updates. Default 3 updates and >=2s are required. During conflict,
+status is reacquiring with null x/y/area. Reacquisition/gaps allow reinitialization; the map is
+not a permanent lock to an initially wrong room. Trails reset on recovery. Radio-only credible
+spread lower-bounds reported uncertainty; temporal stability never claims calibrated accuracy.
+`model_cost` remains radio-only for comparative floor scoring, not a prior-dependent score.
+
+New bounded map options (`tracking_memory`, `reacquire_updates`) default through schema validation
+for existing stores/imports and are exposed through the existing options flow/editor. Per-scanner
+wall-loss, residual, noise/weight diagnostics are live-only; no observation-matrix entities or
+Recorder history are added. Only compact motion/wall summary attributes reach the position sensor.

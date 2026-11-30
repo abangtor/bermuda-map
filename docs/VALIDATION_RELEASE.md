@@ -41,7 +41,7 @@ frontend, or runtime lifecycle compatibility. Mark these unverified until the sm
 
 ## Development evidence
 
-Nineteen synthetic tests and one synthetic Chromium smoke pass. The browser check exercises
+Thirty synthetic tests and one synthetic Chromium smoke pass. The browser check exercises
 panel/card rendering, pointer-driven wall drawing, save race/undo, navigation recovery, polygon editing, portable images and mobile viewport using a
 fake HA facade; it does NOT establish real HA authentication, lifecycle or browser delivery.
 Marketplace/HACS and Hassfest validators passed; see STATUS.md for linked runs.

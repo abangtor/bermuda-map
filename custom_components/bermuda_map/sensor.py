@@ -125,5 +125,9 @@ class PositionSensor(SensorEntity):
                 "uncertainty",
                 "map_revision",
                 "outside_map",
+                "tracking_state",
+                "walls_used",
+                "wall_loss_max",
+                "recovery_updates",
             )
         }

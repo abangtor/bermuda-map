@@ -2,11 +2,11 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.8.** The backend and bundled frontend are implemented.
-> Twenty-two focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> **Development build: 0.1.0-dev.9.** The backend and bundled frontend are implemented.
+> Thirty focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
-> The dev.8 authorized-sidebar update has focused local checks but has not been deployed automatically.
+> The dev.9 wall-aware tracking update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
@@ -22,8 +22,9 @@
 - Viewport-bounded standalone panel (including auto-height HA wrappers), independently scrolling controls, preserved control scroll position,
   and a Show/Hide controls button on desktop and mobile.
 - Memory-only navigation draft recovery and portable map/background bundle import/export.
-- RSSI-domain wall-aware grid positioning, short trails, age/reliability weighting, robust errors,
-  temporal movement prior, uncertainty and ambiguous/insufficient-geometry states.
+- Wall-aware sequential probability-grid tracking, passable-door navigation, short trails,
+  adaptive RSSI filtering, robust multipath scoring and explicit jump-reacquisition states.
+- Radio wall-loss/residual diagnostics per scanner; uncertainty is not reduced just to hide jitter.
 - Guided known-point calibration with whole-point holdouts; separate floor-loss fitting.
 - Multiple floors, explicit floor assignment, guarded automatic floor selection.
 - Optional bounded off-map inference, with actual negative/>100% X/Y estimates when enabled.
@@ -79,6 +80,44 @@ explicit acceptance even if you previously accepted the warning in your browser.
 
 Material presets are starting guesses, not measured physical constants. Phone orientation,
 pockets, bodies and multipath affect accuracy. Do not expect sub-metre tracking.
+
+## Stable wall-aware tracking (dev.9)
+
+Walls affect two independent parts of inference:
+
+- **Radio:** each scanner's expected RSSI includes the effective loss of every crossed wall.
+  Openings replace the corresponding wall loss. Material presets are initial guesses; calibrate
+  them in your home. Thickness remains metadata, not an invented RF material simulation.
+- **Movement:** solid walls and excluded regions block the navigation graph, including diagonal
+  corner shortcuts and wall endpoints. Draw **passable door openings** where you actually walk.
+  Radio can pass through a wall even when a person cannot.
+
+The tracker now retains a probability grid over time rather than picking an independent radio
+winner each cycle. It diffuses hypotheses along legal paths, combines new evidence, limits
+movement by elapsed time/speed (with grid-resolution allowance), and refines only within clear
+space. Short RSSI histories, receiver-jitter estimates, age weighting and heavy-tailed residuals
+reduce spikes. A small regularized common-power offset tolerates some beacon/body shielding;
+it is not a substitute for calibration. Old/repeated samples do not count as new jump evidence.
+
+An unreachable new location must persist across **3 fresh multi-scanner updates** and at least
+2 seconds by default. While evidence conflicts strongly, outputs show **reacquiring**, without
+X/Y or area, instead of confidently jumping through a wall. Recovery can relocate a bad initial
+estimate; it resets the trail instead of drawing a teleport line. A long observation gap also
+resets continuity. Therefore map constraints are not a promise that a beacon can never reappear
+in another room. Uncertainty retains a conservative radio-only bound; a stable dot can still be wrong.
+
+In **Solver & privacy** or integration options:
+
+- **Tracking stability (s)** / `tracking_memory`: default 3, range 0.5–10. Higher smooths more
+  but responds later to real motion; start with the default.
+- **Jump confirmation updates** / `reacquire_updates`: default 3, integer range 2–8.
+- **Max speed** remains the motion limit in m/s; resolution controls the navigation grid.
+
+Live diagnostics show movement state, wall count, maximum crossed-wall loss, and per-scanner
+wall loss/model residual. If wall count is zero, check that walls were saved on the beacon's
+assigned floor; if room transitions keep reacquiring, check missing doors and scanner positions.
+No extra sensors, servers or dependencies. Synthetic movement checks pass; real-world improvement
+and tuning in your installation remain unverified. Bluetooth RSSI still is not GPS.
 
 ## Calibration
 

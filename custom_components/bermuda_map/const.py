@@ -1,6 +1,6 @@
 """Shared integration defaults and limits."""
 
-VERSION = "0.1.0-dev.8"
+VERSION = "0.1.0-dev.9"
 STATIC_URL = f"/bermuda_map_static/{VERSION}"
 DOMAIN = "bermuda_map"
 SOURCE_DOMAIN = "bermuda"
@@ -18,6 +18,8 @@ DEFAULT_OPTIONS = {
     "reference_rssi": -65.0,
     "noise": 6.0,
     "max_speed": 2.0,
+    "tracking_memory": 3.0,
+    "reacquire_updates": 3,
     "trail_length": 60,
     "allow_viewers": False,
     "show_sidebar": True,

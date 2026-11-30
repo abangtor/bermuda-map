@@ -44,6 +44,9 @@ def current_position(position, *, elapsed, max_age, source_ok=True):
             trail=[],
             modes=[],
             outside_map=None,
+            tracking_state="stale",
+            scanner_diagnostics=[],
+            recovery_updates=0,
         )
     return result
 

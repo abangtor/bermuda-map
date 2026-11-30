@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.8
+# Implementation status — 0.1.0-dev.9
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,25 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Wall-aware tracking in dev.9
+
+- Replaced capped point-distance/soft wall penalties with a sequential grid posterior and
+  lazy doorway-aware navigation graph. Closed walls, endpoint/collinear shortcuts, thin excluded
+  regions and walkable gaps block motion. Overlapping walkable polygons retain union semantics.
+- Median/time-filtered RSSI, per-receiver MAD noise, age weights, Student-t residual scoring,
+  bounded common-power nuisance fit and new-reading weighting. Stale receivers cannot provide
+  enough geometry by themselves. Map/source changes reset worker state and caches.
+- Posterior diffusion retains hypotheses; legal geodesic reach bounds movement. Contradictory
+  unreachable locations require fresh sustained evidence and withhold coordinates while
+  reacquiring. Recovery clears trails; doorway paths do not draw through-wall shortcuts.
+- Conservative uncertainty retains radio-only ambiguity instead of turning smoothing into
+  a precision claim. Live per-scanner wall-loss/residual diagnostics and stability/recovery options.
+- Thirty focused checks and the synthetic browser smoke pass, including walls-vs-no-walls,
+  stationary noise, genuine doorway movement, asynchronous stamps, recovery deduplication,
+  stale geometry, exclusions/union masks, off-map bounds, invalidation and cancellation.
+- Not deployed automatically. Real radio accuracy, performance on a maximum-size household
+  map, and improvement in the owner's installation remain unverified.
 
 ## Authorized sidebar in dev.8
 

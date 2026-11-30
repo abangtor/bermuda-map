@@ -389,8 +389,9 @@ export class BermudaMapView extends HTMLElement {
     const opts=el("details",{},[el("summary",{text:"Solver & privacy"})]);
     for(const [key,value]of Object.entries(this.model.options)){
       if(typeof value==="boolean")opts.append(el("label",{class:"field"},[el("span",{text:({allow_viewers:"Allow signed-in viewers",show_sidebar:"Show in HA sidebar (including admins)",show_editor_sidebar:"Show controls sidebar by default",floor_loss_calibrated:"Floor loss calibrated"})[key]??key}),el("input",{type:"checkbox",checked:value,onchange:event=>this.change(()=>{this.model.options[key]=event.target.checked;if(key==="show_editor_sidebar")this.controlsOverride=null;})})]));
-      else opts.append(field(key==="outside_margin"?"Outside-map margin (%)":key,value,v=>this.change(()=>{this.model.options[key]=v;if(key==="outside_margin")this.view=null;}),"number",{step:key==="trail_length"?1:.25}));
+      else opts.append(field(({outside_margin:"Outside-map margin (%)",tracking_memory:"Tracking stability (s)",reacquire_updates:"Jump confirmation updates"})[key]??key,value,v=>this.change(()=>{this.model.options[key]=v;if(key==="outside_margin")this.view=null;}),"number",{step:["trail_length","reacquire_updates"].includes(key)?1:.25}));
     }
+    opts.append(el("p",{class:"hint",text:"Tracking stability reduces jitter at the cost of response delay. Solid walls block movement; add passable door openings. Unreachable jumps need multiple fresh updates and show reacquiring instead of a false location. Wall material/loss controls radio attenuation separately."}));
     opts.append(el("p",{class:"hint",text:"Outside-map margin is experimental and off by default. 100% searches from −100% to 200% on both axes. More cells may require a coarser resolution. Indoor walkable polygons do not exclude the outside margin; excluded regions still apply."}));
     opts.append(el("p",{class:"hint",text:"Viewer access is off by default. Enabling it allows signed-in users to view configured locations and referenced floor plans. Result sensors are disabled by default; enable only those you want HA to expose."}));aside.append(opts);
     const data=el("details",{},[el("summary",{text:"Import / export & advanced shapes"})]);
@@ -484,14 +485,17 @@ export class BermudaMapView extends HTMLElement {
     if(this.targetStatus){this.targetStatus.replaceChildren();for(const target of this.model.targets){
       const p=this.live?.positions?.[target.id];this.targetStatus.append(el("div",{class:"item"},[
         el("strong",{text:target.name}),el("div",{class:"quality",text:`${p?.status??"no_data"}${p?.outside_map?" (outside map)":""} · ${p?.area??"unknown area"} · ${p?.contributors??0} receivers · ${p?.age??"—"} s old`}),
-        el("div",{class:"quality",text:`Uncertainty: ${p?.uncertainty??"—"} m · RSSI residual: ${p?.residual_rms??"—"} dB`})]));}}
+        el("div",{class:"quality",text:`Uncertainty: ${p?.uncertainty??"—"} m · RSSI residual: ${p?.residual_rms??"—"} dB`}),
+        el("div",{class:"quality",text:p?.tracking_state?`Motion: ${p.tracking_state} · ${p.walls_used??0} walls · max signal loss ${p.wall_loss_max??0} dB${p.recovery_updates?` · jump evidence ${p.recovery_updates}/${this.model.options.reacquire_updates??3}`:""}`:""})]));}}
     if(this.calStatus)this.calStatus.textContent=JSON.stringify(this.live?.calibration??{hint:"No active session. Revert is available until integration reload."},null,2);
     if(this.matrix){
-      const table=el("table");table.append(el("tr",{},[el("th",{text:"Beacon / scanner"}),el("th",{text:"dBm"}),el("th",{text:"Age"})]));
+      const table=el("table");table.append(el("tr",{},[el("th",{text:"Beacon / scanner"}),el("th",{text:"dBm"}),el("th",{text:"Age"}),el("th",{text:"Wall loss"}),el("th",{text:"Model residual"})]));
       for(const reading of this.live?.readings??[]){
         const target=this.model.targets.find(t=>t.id===reading.target_id)?.name??reading.target_id;
         const scanner=this.model.scanners.find(s=>s.id===reading.scanner_id)?.name??reading.scanner_id;
-        table.append(el("tr",{},[el("td",{text:`${target} / ${scanner}`}),el("td",{text:reading.rssi}),el("td",{text:reading.age})]));
+        const diagnostic=this.live?.positions?.[reading.target_id]?.scanner_diagnostics?.find(d=>d.scanner_id===reading.scanner_id);
+        table.append(el("tr",{},[el("td",{text:`${target} / ${scanner}`}),el("td",{text:reading.rssi}),el("td",{text:reading.age}),
+          el("td",{text:diagnostic?`${diagnostic.wall_loss} dB`:"—"}),el("td",{text:diagnostic?`${diagnostic.residual} dB`:"—"})]));
       }this.matrix.replaceChildren(table);
     }
   }
