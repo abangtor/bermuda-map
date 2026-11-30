@@ -1,4 +1,5 @@
 """Immutable, HA-independent source records."""
+
 from dataclasses import dataclass
 
 

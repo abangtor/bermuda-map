@@ -1,61 +1,96 @@
-"""Bermuda Map development foundation; positioning/frontend not yet implemented."""
-from dataclasses import dataclass
-import logging
+"""Local-only Bermuda observation bridge, position engine and bundled map UI."""
+
+from pathlib import Path
 
 from awesomeversion import AwesomeVersion
-from bluetooth_data_tools import monotonic_time_coarse
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.components import frontend, panel_custom
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 
-from .bermuda_adapter import UnsupportedSource, snapshot, validate_source
-from .const import CONF_SOURCE_ENTRY, DEFAULT_MAX_AGE, SOURCE_DOMAIN
-from .models import SourceSnapshot
-
-_LOGGER = logging.getLogger(__name__)
-
-
-@dataclass
-class BermudaMapRuntime:
-    """Small observer foundation; full lifecycle is work package W1."""
-    source_entry_id: str
-    source_version: str
-    latest: SourceSnapshot
-    source_ok: bool = True
+from .const import DOMAIN, PLATFORMS, SOURCE_DOMAIN
+from .http import AssetsView
+from .runtime import Runtime
+from .websocket import register
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Attach to an already loaded, compatible Bermuda coordinator."""
-    source_entry = hass.config_entries.async_get_entry(entry.data[CONF_SOURCE_ENTRY])
-    source = getattr(getattr(source_entry, "runtime_data", None), "coordinator", None)
-    if source is None:
-        raise ConfigEntryNotReady("Load the selected Bermuda integration first")
     integration = await async_get_integration(hass, SOURCE_DOMAIN)
     version = str(integration.manifest.get("version", "0"))
     if not AwesomeVersion("0.8.7") <= AwesomeVersion(version) < AwesomeVersion("0.9.0"):
-        raise ConfigEntryNotReady(f"Bermuda {version} is not supported; initial adapter requires 0.8.7–0.8.x")
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "unsupported_version",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="source_unavailable",
+            translation_placeholders={
+                "reason": f"Bermuda {version} is unsupported; install a release from the 0.8.x line (at least 0.8.7)"
+            },
+        )
+        raise ConfigEntryNotReady(
+            f"Bermuda {version} is unsupported; requires 0.8.7–0.8.x"
+        )
+    ir.async_delete_issue(hass, DOMAIN, "unsupported_version")
+    runtime = Runtime(hass, entry, version)
+    await runtime.start()
+    entry.runtime_data = runtime
+    hass.data[DOMAIN] = runtime
+
+    async def shutdown(_event):
+        await runtime.close()
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown)
+    )
     try:
-        validate_source(source)
-        initial = snapshot(source, now=monotonic_time_coarse(), max_age=DEFAULT_MAX_AGE)
-    except UnsupportedSource as err:
-        raise ConfigEntryNotReady(str(err)) from err
-    runtime = entry.runtime_data = BermudaMapRuntime(source_entry.entry_id, version, initial)
-
-    @callback
-    def source_updated() -> None:
-        try:
-            runtime.latest = snapshot(source, now=monotonic_time_coarse(), max_age=DEFAULT_MAX_AGE)
-            runtime.source_ok = bool(source.last_update_success)
-        except UnsupportedSource:
-            runtime.latest = SourceSnapshot((), 0, 0)
-            runtime.source_ok = False
-            _LOGGER.error("Bermuda source contract changed; reload Bermuda Map after checking compatibility")
-
-    entry.async_on_unload(source.async_add_listener(source_updated))
+        if not hass.data.get(f"{DOMAIN}_registered"):
+            await hass.http.async_register_static_paths(
+                [
+                    StaticPathConfig(
+                        "/bermuda_map_static",
+                        str(Path(__file__).parent / "frontend"),
+                        False,
+                    )
+                ]
+            )
+            hass.http.register_view(AssetsView())
+            register(hass)
+            hass.data[f"{DOMAIN}_registered"] = True
+        frontend.add_extra_js_url(hass, "/bermuda_map_static/card.js?v=0.1.0-dev.1")
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path="bermuda-map",
+            webcomponent_name="bermuda-map-panel",
+            sidebar_title="Bermuda Map",
+            sidebar_icon="mdi:floor-plan",
+            module_url="/bermuda_map_static/panel.js?v=0.1.0-dev.1",
+            embed_iframe=False,
+            require_admin=False,
+        )
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except Exception:
+        await runtime.close()
+        hass.data.pop(DOMAIN, None)
+        frontend.async_remove_panel(hass, "bermuda-map", warn_if_unknown=False)
+        raise
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """HA executes the source subscription cleanup registered during setup."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    await entry.runtime_data.close()
+    hass.data.pop(DOMAIN, None)
+    frontend.async_remove_panel(hass, "bermuda-map", warn_if_unknown=False)
+    frontend.remove_extra_js_url(hass, "/bermuda_map_static/card.js?v=0.1.0-dev.1")
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Keep saved maps/private assets deliberately; removal is not destructive purge."""

@@ -1,6 +1,8 @@
 """Read-only Bermuda 0.8.x adapter. No HA imports, mutation or entity reads."""
+
 from collections.abc import Mapping
 from math import isfinite
+
 from .models import Observation, SourceSnapshot
 
 
@@ -16,8 +18,13 @@ def validate_source(coordinator):
         raise UnsupportedSource("Bermuda coordinator listener interface is unavailable")
 
 
-def snapshot(coordinator, *, now: float, max_age: float = 15.0,
-             targets: frozenset[str] | None = None) -> SourceSnapshot:
+def snapshot(
+    coordinator,
+    *,
+    now: float,
+    max_age: float = 15.0,
+    targets: frozenset[str] | None = None,
+) -> SourceSnapshot:
     """Copy latest fresh RSSI per logical target/scanner, not every raw packet."""
     validate_source(coordinator)
     latest: dict[tuple[str, str], Observation] = {}
@@ -53,5 +60,8 @@ def snapshot(coordinator, *, now: float, max_age: float = 15.0,
             pair = (target, str(scanner))
             if pair not in latest or latest[pair].stamp < stamp:
                 latest[pair] = obs
-    return SourceSnapshot(tuple(sorted(latest.values(), key=lambda o: (o.target_id, o.scanner_id))),
-                          scanners, target_count)
+    return SourceSnapshot(
+        tuple(sorted(latest.values(), key=lambda o: (o.target_id, o.scanner_id))),
+        scanners,
+        target_count,
+    )

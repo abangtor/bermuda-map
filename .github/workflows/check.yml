@@ -12,10 +12,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - run: python scripts/check.py
       - run: python scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: development-scaffold-not-a-product-release
+          name: bermuda-map-development-build
           path: dist/bermuda_map.zip

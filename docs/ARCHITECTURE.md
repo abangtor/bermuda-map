@@ -12,7 +12,7 @@ Bermuda coordinator (existing HA process)
   -> bundled panel / bundled card
 ```
 
-Planned tree:
+Implemented module layout:
 
 ```
 custom_components/bermuda_map/
@@ -24,7 +24,7 @@ custom_components/bermuda_map/
   brand/icon.png
 ```
 
-Only foundation files currently exist. Use native custom elements and SVG; preserve the
+Backend and frontend modules are now implemented; see STATUS.md for validation evidence. Use native custom elements and SVG; preserve the
 same world/metre-to-screen transform everywhere. Store pixel/background transform separately.
 No runtime build step. Do not import undocumented HA frontend internals for core rendering.
 
@@ -91,21 +91,30 @@ an HA-config-owned private directory, never under the integration's upgradable d
 Asset cleanup must respect active references; explicit purge/delete is separate from unload.
 Imports cannot choose arbitrary filesystem paths or overwrite data without confirmation.
 
-## Proposed WebSocket API (to implement)
+## Implemented API
 
-All command names are versioned through their payload contract (`schema_version: 1`).
-Commands are proposals, not currently registered endpoints.
+Payload model version is `schema_version: 1`. The development API consolidates writes into
+one administrator-only command instead of registering one handler per button:
 
-- `bermuda_map/bootstrap`: authorized viewer; source/target metadata, maps, capabilities, status.
-- `bermuda_map/subscribe`: authorized viewer; selected map/allowlisted target filters; initial
-  snapshot then bounded delta updates; unsubscribe on disconnect; subscriber cap/backpressure.
-- `bermuda_map/map/get`: authorized viewer; sanitized model.
-- `bermuda_map/map/save`: admin; full validated model + expected revision; conflict error if stale.
-- `bermuda_map/map/export`: admin; sanitized configuration; optional assets archive.
-- `bermuda_map/map/import`: admin; validate/dry-run summary then explicit apply.
-- `bermuda_map/calibration/start`, `/capture`, `/fit`, `/apply`, `/cancel`: admin;
-  bounded sessions and cancellation; fitting never silently applies changes.
-- `bermuda_map/options/set`: admin; same validated options model used by HA options flow.
+- `bermuda_map/bootstrap`: authorized viewer; map, source metadata, live state, HA areas/floors.
+- `bermuda_map/subscribe`: authorized viewer; initial/live state, revoked/unloaded events,
+  maximum 32 subscribers, disconnect unsubscribe.
+- `bermuda_map/command`: administrator only; `action` + `data`.
+  - `save`: `map`, `expected_revision` (atomic save/conflict check).
+  - `export`: configuration only (no raw readings or private image bytes).
+  - `import`: `map`, `apply: false` for validation; `apply: true`, `expected_revision` to commit.
+  - `calibration/start`: `target_id`; known floor required.
+  - `calibration/capture`: `x`, `y`, optional `duration` (5–30 seconds).
+  - `calibration/fit`, `calibration/floor_fit`, `calibration/apply`, `calibration/cancel`,
+    `calibration/revert`: session workflow; failed/obsolete fits cannot apply.
+- `POST /api/bermuda_map/assets`: authenticated administrator; raw image body, 10 MiB maximum.
+- `GET /api/bermuda_map/assets/{id}`: authorized viewer; unshared/unreferenced asset reads denied.
+- `DELETE /api/bermuda_map/assets/{id}`: administrator; rejects assets referenced by saved map.
+
+Selected targets and solver settings are part of the validated map. The HA options flow edits
+the same settings model. Incoming JSON commands are capped at 2 MiB. Subscription state is
+bounded and published at estimator cadence; HA connection transport provides queue handling.
+Static frontend code is public; no map/image/location payload is embedded in those assets.
 
 Authenticated HA HTTP views for image upload/read/export archives. Do NOT put floor plans under
 `/local` or ordinary unauthenticated static frontend paths. Validate MIME and magic bytes;
@@ -141,9 +150,9 @@ Explicit limits: initially 20k coarse cells/floor, 8 floors, 64 placed scanners,
 Prefer per-tile/per-scanner lazy geometry caches over massive full tensor allocations; invalidate
 on map/calibration revision. Limit retained caches (initial 64 MiB soft budget).
 
-One shared background compute worker, immutable snapshots, newest-job-wins coalescing;
-no concurrent unbounded executor jobs. Results carry observation/map generation IDs and are
-ignored if superseded. Initial compute at most ~1 Hz/target; back off under load. Heavy scoring,
+One shared estimator worker, immutable snapshots, newest-model-wins coalescing;
+no concurrent unbounded executor jobs. Results carry source/map generation IDs and are
+ignored if their source/map has been superseded. New observation arrival does not starve an already-running solve; the latest snapshot is processed next. Initial compute at most ~1 Hz/target; back off under load. Heavy scoring,
 calibration, image work and export compression never block HA's event loop. Python executor
 work still shares the GIL: bound slices, cancel between chunks and profile only if needed.
 UI animation never invents new measurements. Recorder entities write less often than UI deltas.

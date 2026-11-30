@@ -1,8 +1,10 @@
 """Build a Marketplace/HACS release candidate ZIP; never publish or deploy."""
+
 import json
-from pathlib import Path
 import sys
-from zipfile import ZipFile, ZIP_DEFLATED
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
 root = Path(__file__).resolve().parents[1]
 component = root / "custom_components/bermuda_map"
 version = json.loads((component / "manifest.json").read_text())["version"]

@@ -1,5 +1,8 @@
 # Fast-track full implementation plan
 
+Implementation is now present in the development branch. This document preserves the original
+acceptance scope; [STATUS.md](STATUS.md) distinguishes source implementation from live acceptance.
+
 ## Product and fixed decisions
 
 **Bermuda Map**, domain `bermuda_map`, is one custom integration installed from

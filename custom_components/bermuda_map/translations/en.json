@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Connect Bermuda Map",
-        "description": "Select the Bermuda integration supplying observations. This development foundation does not yet include the map or position engine. No diagnostic sensors need to be enabled.",
+        "description": "Select the Bermuda integration supplying observations. No per-scanner distance sensors need to be enabled. Open Bermuda Map in the sidebar after setup.",
         "data": {
           "bermuda_entry_id": "Bermuda integration"
         }
@@ -12,7 +12,43 @@
     },
     "abort": {
       "bermuda_required": "Install and configure Bermuda first.",
-      "single_instance_allowed": "Bermuda Map is already configured."
+      "single_instance_allowed": "Bermuda Map is already configured.",
+      "not_loaded": "Load Bermuda Map before changing options."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Positioning and privacy",
+        "description": "Location sensors are disabled by default. Explicitly enable only the outputs you want to expose. Target selection and map settings are in the Bermuda Map sidebar.",
+        "data": {
+          "max_age": "Max age",
+          "interval": "Interval",
+          "entity_interval": "Entity interval",
+          "resolution": "Resolution",
+          "beacon_height": "Beacon height",
+          "path_loss": "Path loss",
+          "reference_rssi": "Reference rssi",
+          "noise": "Noise",
+          "max_speed": "Max speed",
+          "trail_length": "Trail length",
+          "allow_viewers": "Allow viewers",
+          "floor_loss": "Floor loss per level (dB)",
+          "floor_loss_calibrated": "Floor loss model calibrated"
+        }
+      }
+    },
+    "error": {
+      "invalid_options": "Invalid settings or grid size. Check the map dimensions and option limits."
+    },
+    "abort": {
+      "not_loaded": "Load Bermuda Map before changing options."
+    }
+  },
+  "issues": {
+    "source_unavailable": {
+      "title": "Bermuda observations unavailable",
+      "description": "{reason}. Load or reload the selected Bermuda integration, then check its version and logs. Bermuda Map reconnects automatically when a compatible source returns."
     }
   }
 }

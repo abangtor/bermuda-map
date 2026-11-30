@@ -6,8 +6,8 @@ No coverage goal, test farm, broad compatibility matrix, or long real-world RF c
 Keep the following release-critical checks:
 
 1. **Fast static/contract check:** `python3 scripts/check.py` (stdlib only). Compile Python,
-   parse JSON, inspect manifest/translation consistency, and run small synthetic adapter tests.
-   When frontend exists, `node --check` every shipped ES module.
+   parse JSON, inspect manifest/translation consistency, and run small synthetic adapter/geometry/solver/calibration tests.
+   Run `node --check` for every shipped ES module.
 2. **Small deterministic solver check (W3):** open-space known point, wall penalty changes
    ranking, stale observations ignored, rotating addresses deduplicated, one/two-scanner results
    remain uncertain, grid/performance cap honored. No accuracy threshold on real RF data.
@@ -19,12 +19,12 @@ Keep the following release-critical checks:
 4. **Packaging gate:** current Home Assistant Hassfest + Marketplace/HACS validation;
    inspect final ZIP contains frontend and branding. No production release if these fail.
 
-Foundation checks do not import HA and do not prove config-flow, manifest dependency ordering,
+Pure checks do not import HA and do not prove config-flow, manifest dependency ordering,
 frontend, or runtime lifecycle compatibility. Mark these unverified until the smoke pass.
 
 ## Release process
 
-- Target `0.1.0` after W1–W6 acceptance, not a misleading production release of the scaffold.
+- Target `0.1.0` after W1–W6 acceptance, not a misleading production release of unverified runtime code.
 - Verify current distribution requirements before release; terminology/catalog policies may change.
 - One domain directory only; manifest codeowner, version, docs/issues, config flow, calculated IoT class.
 - `hacs.json` at repo root; integration zip contents at root for `zip_release: true`.

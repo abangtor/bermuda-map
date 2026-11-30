@@ -2,59 +2,128 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Status: implementation plan + working integration foundation. Not a finished positioning product.**
-> This repository currently contains UI setup, direct Bermuda coordinator subscription,
-> normalized observations, privacy-safe diagnostic counts, and a small contract test suite.
-> The map editor, solver, calibration wizard, output entities, and live subscriptions are **planned**, not shipped.
-> No usable-product release has been published. Do not install expecting a map yet.
+> **Development build: 0.1.0-dev.1.** The backend and bundled frontend are implemented.
+> Eleven focused synthetic checks, Python/JavaScript syntax checks and local ZIP packaging pass.
+> **Not yet smoke-tested inside a running HA installation or rendered in an actual HA browser.**
+> This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
-## Target experience
+## Features
 
-One Marketplace/HACS **integration** installation bundles both backend and frontend:
+- Direct Bermuda coordinator access—no per-scanner/per-beacon diagnostic sensor matrix.
+- Bundled sidebar editor and read-only dashboard card. No separate frontend installation.
+- Local PNG/JPEG/WebP background upload, real-world scale, pan/zoom, opacity and origin.
+- Scanner discovery, placement and dragging; editable x/y/height and radio correction.
+- Rooms linked to HA areas, walls/material presets, doors/openings, walkable/excluded polygons.
+- Touch pointer editing, undo/redo, coordinate forms, explicit save, map import/export.
+- RSSI-domain wall-aware grid positioning, short trails, age/reliability weighting, robust errors,
+  temporal movement prior, uncertainty and ambiguous/insufficient-geometry states.
+- Guided known-point calibration with whole-point holdouts; separate floor-loss fitting.
+- Multiple floors, explicit floor assignment, guarded automatic floor selection.
+- Live RSSI matrix, scanner freshness overlay, residual diagnostics, source recovery/Repairs.
+- Four optional output sensors per target: position/status, area, quality, uncertainty.
+- Authenticated private image and location APIs; admin-only edits. Viewer sharing is opt-in.
 
-- Upload a background image; set scale using two points and a real distance.
-- Draw rooms, walls, openings and walkable regions; link rooms to HA areas.
-- Drag discovered Bluetooth scanners onto the map and set their heights.
-- Select Bermuda beacons without enabling a beacon/scanner sensor matrix.
-- See live positions, uncertainty, signal quality, observation age, and short trails.
-- Calibrate at known points, including both sides of important walls.
-- Publish just a few useful HA entities per target; detailed data stays out of Recorder.
-- Export/import versioned map configuration; mobile-friendly editing; local-only operation.
+**No external server, App/add-on, MQTT broker, cloud account, CDN, npm build or extra card download.**
+Requires Home Assistant **2026.11+**, Bermuda **0.8.7–0.8.x** (initial supported contract),
+and existing HA Bluetooth scanners/proxies. This does not replace scanner firmware.
+Bermuda's internal API is not public/stable; unsupported source versions fail closed.
 
-**No external server, App/add-on, MQTT broker, CDN, cloud account, or separate card download.**
-Existing Home Assistant, Bermuda, and Bluetooth scanners are prerequisites.
-The integration consumes Bermuda data; it does not replace the scanner firmware.
+## Development installation
 
-## Implementation documents
+The repository is structured for Marketplace/HACS **custom integration** distribution.
+It is not yet an accepted default-catalog listing and has no published product release.
 
-- [Fast-track implementation plan](docs/IMPLEMENTATION_PLAN.md) — scope, order, acceptance gates and deliberate cuts.
-- [Architecture and contracts](docs/ARCHITECTURE.md) — lifecycle, data model, WebSocket API, estimator and permissions.
-- [Lean validation and release](docs/VALIDATION_RELEASE.md) — minimal checks and Marketplace distribution.
-- [Progress checklist](docs/STATUS.md).
+1. In Marketplace/HACS add `https://github.com/abangtor/bermuda-map` as an **Integration**
+   custom repository and select the development branch when available. Alternatively copy
+   `custom_components/bermuda_map` into your HA `custom_components` directory.
+2. Restart HA to discover the new integration.
+3. **Settings → Devices & services → Add integration → Bermuda Map**; select Bermuda.
+4. Open **Bermuda Map** in the sidebar.
 
-## Development foundation
+Installation/restart is an operator action: this repository has not been deployed to the owner's HA.
+A release ZIP is prepared by CI, but no GitHub product release/tag is published yet.
 
-```sh
-python3 scripts/check.py
+## First map
+
+1. Set floor dimensions and optionally link the floor to a HA floor.
+2. Upload a background. Use **Scale image** and click two recognizable points, then enter
+   their true separation in metres. Scaling changes the image transform, not scanner coordinates.
+3. Select discovered scanners and click their physical positions. Use **Select / move** to
+   drag them or enter coordinates/installation height. Place at least three well-spaced scanners.
+4. Draw walls and press **Finish shape**. Select a wall to set material/effective loss and
+   add openings. Opening start/end are fractions along the selected segment; movement
+   passability and radio loss are separate.
+5. Draw rooms/walkable/excluded polygons, finish shapes, and optionally link rooms to HA areas.
+6. Check the beacons to track and assign their known floors. **Save changes**.
+7. Inspect live positions and uncertainty. One/two receivers do not produce a fake precise dot.
+
+Material presets are starting guesses, not measured physical constants. Phone orientation,
+pockets, bodies and multipath affect accuracy. Do not expect sub-metre tracking.
+
+## Calibration
+
+Save first. Choose a beacon on a known floor and press **Start**. In **Calibration point**
+mode, click at least five different known positions, holding the beacon still for each
+12-second capture. Each point needs at least two new readings from three placed scanners.
+Press **Fit**: the constrained fit fixes one receiver as reference and holds out entire points.
+**Apply** is permitted only when held-out RSSI error improves without worsening held-out
+median position error. Calibration never silently applies itself.
+
+After ordinary calibration, start a fresh session with cross-floor receiver coverage and
+use **Fit floor loss**. Automatic floors only become available with a calibrated floor model;
+they return unknown unless multiple floors have enough comparative receiver coverage.
+
+**Revert calibration** restores the previous map during the current integration session.
+The calibration buffer/undo snapshot is not persisted across integration reloads. Export the
+configuration before larger changes. Fitting reports errors, not a promise of real-world accuracy.
+
+## Dashboard card
+
+The integration loads the bundled card module automatically. Add a manual card:
+
+```yaml
+type: custom:bermuda-map-card
+title: Bluetooth locations
+floor_id: ground
 ```
 
-Uses the Python standard library for local checks; Home Assistant itself is required
-for actual integration execution. No local HA installation or frontend toolchain is
-needed just to work on the repository. The checks do not prove HA runtime compatibility.
+`floor_id` is the map's floor ID, not necessarily HA's floor ID. Omit it to use the first floor.
+A browser reload may be needed after first installation or an upgrade.
 
-The development build can be added through **Settings → Devices & services → Add integration → Bermuda Map**
-after its files and Bermuda are installed. It currently subscribes to Bermuda and offers diagnostic counts only.
-It does **not** display positions or a map. No production deployment is part of repository preparation.
+## Privacy and entities
 
-## Distribution target
+Map/location/image reads default to administrators only. **Allow viewers** explicitly shares
+them with active signed-in users. All edits/uploads/imports/calibration remain administrator-only.
+Raw readings are delivered through authenticated live messages, not Recorder attributes.
+All output sensors are **disabled by default**: enable only those you want exposed to ordinary
+HA entity consumers/automations. The map works without enabling any of them.
+HA entity permissions/exposure still apply to sensors that you explicitly enable.
 
-This repository is structured for Marketplace/HACS custom-repository installation.
-That is different from acceptance into a default catalog; catalog review is a later release task.
-A custom integration runs inside HA and is not an App/add-on.
+Map files use HA-managed private Store; private images live in `<HA config>/bermuda_map_assets`,
+not `/local` or the integration directory. No cloud telemetry. Default diagnostics contain counts,
+not identifiers, household names, floor plans or positions.
 
-Minimum declared HA baseline: **2026.11.0**. Initial Bermuda adapter target: **v0.8.7**.
-Only that Bermuda minor line is enabled in the foundation; future versions require a contract check.
-Compatibility remains unverified in a running HA instance until the release smoke check.
+Removing the integration deliberately does **not** purge saved maps/images. Export before removal;
+re-adding creates a new config-entry store. A configuration export contains image references,
+not image bytes: re-upload images when moving to another HA instance. Orphan images are not
+removed automatically; the authenticated admin asset-delete endpoint refuses in-use assets.
 
-MIT licensed. Independent companion project; not an official Bermuda or Home Assistant product.
-Bermuda remains maintained by its own authors; no Bermuda implementation code is vendored here.
+## Development / release
+
+```sh
+python3 scripts/check.py        # focused stdlib tests + Python/JSON + node --check
+python3 scripts/package.py      # dist/bermuda_map.zip; no publication/deployment
+```
+
+Use Node 22+ for ES-module syntax checks. CI uses Python 3.14, matching the HA baseline;
+the pure checks also run on Python 3.13. No Home Assistant install is needed for pure checks.
+Actual HA lifecycle/auth/rendering checks still require the short authorized smoke session.
+
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Architecture / actual API](docs/ARCHITECTURE.md)
+- [Lean validation and release](docs/VALIDATION_RELEASE.md)
+- [Progress and limitations](docs/STATUS.md)
+- [Ordered implementation issues](https://github.com/abangtor/bermuda-map/issues)
+
+MIT. Independent companion project; not an official Bermuda or Home Assistant product.
+No Bermuda implementation code is vendored here.
