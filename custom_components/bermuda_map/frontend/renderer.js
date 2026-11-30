@@ -45,12 +45,17 @@ export function draw(svg, model, floor, live, config = {}) {
   for (const wall of floor.walls) {
     const group = svgNode("g", {"data-kind": "wall", "data-id": wall.id});
     if(touch)group.append(svgNode("polyline",{points:points(wall.points),fill:"none",stroke:"transparent","stroke-width":22,"vector-effect":"non-scaling-stroke","pointer-events":"stroke"}));
-    group.append(title(svgNode("polyline", {points: points(wall.points), fill: "none", stroke: config.selected?.id === wall.id ? "#fff" : "#afbbc9",
+    group.append(title(svgNode("polyline", {points: points(wall.points), fill: "none", stroke: config.selected?.kind === "wall" && config.selected.id === wall.id ? "#fff" : "#afbbc9",
       "stroke-width": Math.max(.08,wall.thickness), "stroke-linejoin": "round"}), `${wall.material}: ${wall.loss} dB`));
-    for (const opening of wall.openings) {
+    for (const [index,opening] of wall.openings.entries()) {
       const a = wall.points[opening.segment], b = wall.points[opening.segment+1];
       const start = a.map((v,i) => v + (b[i]-v)*opening.start), end = a.map((v,i) => v + (b[i]-v)*opening.end);
-      group.append(title(svgNode("line", {x1:start[0],y1:start[1],x2:end[0],y2:end[1],stroke:opening.passable?"#39cba4":"#f9b24c","stroke-width":Math.max(.15,wall.thickness+.04)}),`Opening: ${opening.loss} dB`));
+      const kind=opening.kind??(opening.passable?"door":"window");
+      const op=svgNode("g",{"data-kind":"opening","data-id":wall.id,"data-opening":index});
+      const selected=config.selected?.kind==="opening"&&config.selected.id===wall.id&&config.selected.opening===index;
+      op.append(svgNode("line",{x1:start[0],y1:start[1],x2:end[0],y2:end[1],stroke:"transparent","stroke-width":touch?32:14,"vector-effect":"non-scaling-stroke","pointer-events":"stroke"}));
+      op.append(title(svgNode("line", {x1:start[0],y1:start[1],x2:end[0],y2:end[1],stroke:selected?"#fff":kind==="window"?"#67c7ff":opening.passable?"#39cba4":"#f9b24c","stroke-width":Math.max(.15,wall.thickness+.04),...(kind==="window"?{"stroke-dasharray":".12 .06"}:{})}),`${kind}: ${opening.loss} dB · ${opening.passable?"passable":"blocks movement"}`));
+      group.append(op);
     }
     svg.append(group);
   }
@@ -60,7 +65,7 @@ export function draw(svg, model, floor, live, config = {}) {
     if(touch)g.append(svgNode("circle",{cx:scanner.x,cy:scanner.y,r:hitRadius,fill:"transparent"}));
     g.append(title(svgNode("rect", {x:scanner.x-.14,y:scanner.y-.14,width:.28,height:.28,rx:.04,
       fill:fresh?"#38cdb3":"#7a8796",stroke:config.selected?.id===scanner.id?"white":"#172738","stroke-width":.05}),`${scanner.name}: ${fresh?"receiving":"no fresh selected target"}`));
-    g.append(svgNode("text", {x:scanner.x+.2,y:scanner.y+.1,fill:"#8fcecb","font-size":.23},scanner.name));svg.append(g);
+    g.append(svgNode("text", {x:scanner.x+.2,y:scanner.y+.1,fill:"#8fcecb","font-size":.23},scanner.name+(scanner.group?` [${scanner.group}]`:"")));svg.append(g);
   }
   for (const target of model.targets.filter(t => t.floor_id === floor.id || live?.positions?.[t.id]?.floor_id === floor.id)) {
     const position = live?.positions?.[target.id]; if (!position) continue;

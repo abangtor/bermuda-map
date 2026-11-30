@@ -2,12 +2,13 @@ import {calibrationProgress, drawCalibration} from "./calibration-ui.js";
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
 import {draw, svgNode, worldPoint, defaultView} from "./renderer.js";
 import {styles} from "./styles.js";
+import {placeOpening, openingMetrics, resizeOpening} from "./openings.js";
 import {wallEndpoint} from "./drawing.js";
 import {bindPanelViewport} from "./viewport.js";
 import {keepDraft, recoverDraft, forgetDraft} from "./drafts.js";
 import {exportBundle, prepareImport, applyImport, MAX_BUNDLE_BYTES} from "./bundle.js";
 
-const TOOLS = [["pan","Pan"],["select","Select / move"],["scanner","Place scanner"],["wall","Wall"],["room","Room"],["walkable","Walkable"],["excluded","Exclude"],["scale","Scale image"],["calibrate","Calibration point"]];
+const TOOLS = [["pan","Pan"],["select","Select / move"],["scanner","Place scanner"],["wall","Wall"],["door","Door"],["window","Window"],["room","Room"],["walkable","Walkable"],["excluded","Exclude"],["scale","Scale image"],["calibrate","Calibration point"]];
 const MATERIALS = {drywall:3, brick:7, concrete:12, glass:2, wood:3, custom:4};
 const uid = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,"0")).join("");
 
@@ -18,9 +19,9 @@ export class BermudaMapView extends HTMLElement {
     this.dirty=false;this.snap=true;this.selected=null;this.view=null;this.error="";this.retry=null;
     this.editGeneration=0;this.saving=false;this.recoveryDraft=null;
     this.controlsOverride=null;this.sidebarState=null;this.finishingDraft=false;this.lastDrawingClick=null;
-    this.wallCursor=null;this.wallControl=false;this.angleLock=false;this.touches=new Map();this.pinching=false;
+    this.openingWidth=.9;this.groupSelection=new Set();this.wallCursor=null;this.wallControl=false;this.angleLock=false;this.touches=new Map();this.pinching=false;
     this.wallKey=event=>{if(event.key==="Control"&&this.wallCursor){this.wallControl=event.type==="keydown";this.drawWallPreview();}};
-    this.wallBlur=()=>{this.wallCursor=null;this.wallControl=false;this.drawWallPreview();};
+    this.wallBlur=()=>{this.openingCursor=null;this.wallCursor=null;this.wallControl=false;this.drawWallPreview();this.drawOpeningPreview();};
     this.authGeneration=0;this.beforeUnload=event=>{if(this.dirty){event.preventDefault();event.returnValue="";}};
   }
   set hass(value){
@@ -120,7 +121,7 @@ export class BermudaMapView extends HTMLElement {
     if(v[2]*factor<1||v[2]*factor>1000)return;
     this.view=[p[0]-(p[0]-v[0])*factor,p[1]-(p[1]-v[1])*factor,v[2]*factor,v[3]*factor];this.drawMap();
   }
-  setTool(tool){this.wallCursor=null;this.lastDrawingClick=null;this.tool=tool;this.draft=[];this.selected=null;this.render();}
+  setTool(tool){this.openingCursor=null;if(tool!==this.tool&&["door","window"].includes(tool))this.openingWidth=tool==="window"?1.2:.9;this.wallCursor=null;this.lastDrawingClick=null;this.tool=tool;this.draft=[];this.selected=null;this.render();}
   get controlsVisible(){return !this.readOnly&&(this.controlsOverride??this.model?.options.show_editor_sidebar??true);}
   captureSidebar(){
     if(!this.aside?.isConnected)return this.sidebarState;
@@ -206,7 +207,7 @@ export class BermudaMapView extends HTMLElement {
     if(!this.readOnly){
 
       shell.append(tools);
-      if(this.admin)shell.append(el("p",{class:"draw-hint",text:["wall","room","walkable","excluded"].includes(this.tool)?"Tap to add points · Finish shape to end · Two fingers to pan / zoom"+(this.tool==="wall"?" · Lock 45° or hold Ctrl to align":""):"One finger to pan or move · Pinch to zoom with two fingers · Hide controls for a larger map"}));
+      if(this.admin)shell.append(el("p",{class:"draw-hint",text:["door","window"].includes(this.tool)?"Tap a wall to insert an opening · Select / move to drag or edit it · Set width in controls":["wall","room","walkable","excluded"].includes(this.tool)?"Tap to add points · Finish shape to end · Two fingers to pan / zoom"+(this.tool==="wall"?" · Lock 45° or hold Ctrl to align":""):"One finger to pan or move · Pinch to zoom with two fingers · Hide controls for a larger map"}));
     }
     const canvas=el("div",{class:"canvas"});this.calGuide=el("div",{class:"cal-guide",hidden:""});canvas.append(this.calGuide);this.svg=svgNode("svg",{tabindex:"0",class:"map-svg"});canvas.append(this.svg);
     this.svg.addEventListener("wheel",event=>{event.preventDefault();this.zoom(event.deltaY>0?1.1:.9,worldPoint(this.svg,event));},{passive:false});
@@ -214,7 +215,7 @@ export class BermudaMapView extends HTMLElement {
     this.svg.addEventListener("pointerdown",event=>this.pointerDown(event));
     this.svg.addEventListener("pointermove",event=>this.pointerMove(event));
     this.svg.addEventListener("pointerup",event=>this.perform(()=>this.pointerUp(event)));
-    this.svg.addEventListener("pointerleave",()=>{this.wallCursor=null;this.drawWallPreview();});
+    this.svg.addEventListener("pointerleave",()=>{this.openingCursor=null;this.wallCursor=null;this.drawWallPreview();this.drawOpeningPreview();});
     this.svg.addEventListener("pointercancel",()=>this.cancelGesture());
     this.svg.addEventListener("lostpointercapture",event=>{if(this.touches.has(event.pointerId))this.cancelGesture();});
     this.svg.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();this.perform(()=>this.finishDraft());}if(event.key==="Escape"){this.draft=[];this.selected=null;this.render();}});
@@ -232,7 +233,7 @@ export class BermudaMapView extends HTMLElement {
       }).catch(error=>{this.error=error.message;}).finally(()=>this.loadingImages.delete(bg.asset_id));
     }
     draw(this.svg,this.model,this.floor,this.live,{image:bg?this.images.get(bg.asset_id):null,view:this.view,draft:this.draft,selected:this.selected});
-    this.drawWallPreview();this.updateCalibration();
+    this.drawWallPreview();this.drawOpeningPreview();this.updateCalibration();
   }
   point(event){const p=worldPoint(this.svg,event);return p.map((v,i)=>Math.max(0,Math.min(i?this.floor.height:this.floor.width,this.snap?Math.round(v*4)/4:v)));}
   wallPoint(event){return wallEndpoint(this.point(event),this.draft.at(-1),event.ctrlKey||this.angleLock,this.floor);}
@@ -246,7 +247,27 @@ export class BermudaMapView extends HTMLElement {
       svgNode("circle",{cx:point[0],cy:point[1],r:.09,fill:"none",stroke:"#ffc563","stroke-width":.035}));
     this.svg.append(preview);
   }
-  hit(event){const node=event.target.closest?.("[data-kind]");return node?{kind:node.dataset.kind,id:node.dataset.id,...(node.dataset.vertex!==undefined?{vertex:Number(node.dataset.vertex)}:{})}:null;}
+  drawOpeningPreview(){
+    if(!this.svg)return;
+    this.svg.querySelector("[data-opening-preview]")?.remove();
+    if(!this.admin||!this.openingCursor||!["door","window"].includes(this.tool))return;
+    const hit=this.openingAt(this.openingCursor),matrix=this.svg.getScreenCTM();
+    if(!hit||hit.distance*Math.hypot(matrix.a,matrix.b)>28)return;
+    const {wall,opening}=hit,a=wall.points[opening.segment],b=wall.points[opening.segment+1];
+    const start=a.map((v,i)=>v+(b[i]-v)*opening.start),end=a.map((v,i)=>v+(b[i]-v)*opening.end);
+    this.svg.append(svgNode("line",{"data-opening-preview":"","pointer-events":"none",x1:start[0],y1:start[1],x2:end[0],y2:end[1],stroke:hit.overlap?"#ed6d7e":this.tool==="window"?"#67c7ff":"#39cba4","stroke-width":Math.max(.2,wall.thickness+.08),"stroke-opacity":.8}));
+  }
+  openingAt(event){
+    return placeOpening(this.floor.walls,worldPoint(this.svg,event),this.openingWidth,this.tool);
+  }
+  addOpening(event){
+    const hit=this.openingAt(event),matrix=this.svg.getScreenCTM();
+    const scale=matrix?Math.hypot(matrix.a,matrix.b):1;
+    if(!hit||hit.distance*scale>28)throw new Error("Tap closer to a wall to place the opening");
+    if(hit.overlap)throw new Error("An opening already occupies this part of the wall");
+    this.change(()=>{hit.wall.openings.push(hit.opening);this.selected={kind:"opening",id:hit.wall.id,opening:hit.wall.openings.length-1};});this.revealSelection();
+  }
+  hit(event){const node=event.target.closest?.("[data-kind]");return node?{kind:node.dataset.kind,id:node.dataset.id,...(node.dataset.opening!==undefined?{opening:Number(node.dataset.opening)}:{}),...(node.dataset.vertex!==undefined?{vertex:Number(node.dataset.vertex)}:{})}:null;}
   cancelGesture(){
     const edited=this.drag?.remembered;this.drag=null;this.touches.clear();this.pinching=false;this.wallBlur();
     if(edited){this.rememberDraft();this.render();}
@@ -269,7 +290,7 @@ export class BermudaMapView extends HTMLElement {
     const p=worldPoint(this.svg,event);const hit=this.hit(event);
     this.drag={start:p,last:p,client:[event.clientX,event.clientY],hit,moved:false,remembered:false};
     this.svg.setPointerCapture(event.pointerId);
-    if(this.admin&&this.tool==="select"&&hit){this.selected=hit;this.buildAside();this.drawMap();}
+    if(this.admin&&this.tool==="select"&&hit){this.selected=hit;this.buildAside();this.revealSelection();this.drawMap();}
   }
   pointerMove(event){
     if(this.touches.has(event.pointerId))this.touches.set(event.pointerId,{clientX:event.clientX,clientY:event.clientY});
@@ -280,6 +301,9 @@ export class BermudaMapView extends HTMLElement {
       const moved=worldPoint(this.svg,next.center),v=this.view??defaultView(this.model,this.floor);
       this.view=[v[0]+anchor[0]-moved[0],v[1]+anchor[1]-moved[1],v[2],v[3]];
       this.pinch=next;this.drawMap();return;
+    }
+    if(this.admin&&["door","window"].includes(this.tool)){
+      this.openingCursor={clientX:event.clientX,clientY:event.clientY};this.drawOpeningPreview();
     }
     if(this.admin&&this.tool==="wall"){
       this.wallCursor={clientX:event.clientX,clientY:event.clientY};this.wallControl=event.ctrlKey;this.drawWallPreview();
@@ -295,7 +319,12 @@ export class BermudaMapView extends HTMLElement {
     const object=this.selectedObject();if(!object)return;
     if(!d.remembered){this.remember();d.remembered=true;}
     const dx=p[0]-d.last[0],dy=p[1]-d.last[1];d.last=p;
-    if(d.hit.kind==="scanner"){
+    if(d.hit.kind==="opening"){
+      const wall=this.floor.walls.find(w=>w.id===d.hit.id);
+      const {width}=openingMetrics(wall,object);
+      const hit=placeOpening([wall],p,width,object.kind??"door",object);
+      if(hit&&!hit.overlap)Object.assign(object,{segment:hit.opening.segment,start:hit.opening.start,end:hit.opening.end});
+    }else if(d.hit.kind==="scanner"){
       object.x=Math.max(0,Math.min(this.floor.width,object.x+dx));object.y=Math.max(0,Math.min(this.floor.height,object.y+dy));
     }else if(d.hit.vertex!==undefined){
       const ps=clone(object.points);ps[d.hit.vertex]=this.point(event);object.points=ps;
@@ -307,7 +336,7 @@ export class BermudaMapView extends HTMLElement {
     if(this.pinching){if(this.touches.size===2)this.pinch=this.pinchFrame();if(!this.touches.size){this.pinching=false;this.buildAside();}return;}
     const d=this.drag;this.drag=null;if(!d||d.moved){if(d?.remembered){
       const object=this.selectedObject();
-      if(this.snap&&object){if(d.hit.kind==="scanner"){object.x=Math.min(this.floor.width,Math.round(object.x*4)/4);object.y=Math.min(this.floor.height,Math.round(object.y*4)/4);}else object.points=object.points.map(p=>p.map(v=>Math.round(v*4)/4));}
+      if(this.snap&&object){if(d.hit.kind==="scanner"){object.x=Math.min(this.floor.width,Math.round(object.x*4)/4);object.y=Math.min(this.floor.height,Math.round(object.y*4)/4);}else if(object.points)object.points=object.points.map(p=>p.map(v=>Math.round(v*4)/4));}
       this.rememberDraft();this.render();}return;}
     if(!this.admin)return;
     const p=this.tool==="wall"?this.wallPoint(event):this.point(event);
@@ -324,6 +353,7 @@ export class BermudaMapView extends HTMLElement {
       this.drawMap();if(this.finishButton)this.finishButton.disabled=this.draft.length<(this.tool==="wall"?2:3);
       for(const b of this.shadowRoot.querySelectorAll(".drawing-actions button"))if(["Remove last point","Cancel drawing"].includes(b.title))b.disabled=!this.draft.length;return;
     }
+    if(["door","window"].includes(this.tool)){this.addOpening(event);return;}
     if(this.tool==="scanner"){
       const available=this.unplacedScanners;
       const id=(available.find(s=>s.id===this.scannerChoice)??available[0])?.id;
@@ -348,7 +378,7 @@ export class BermudaMapView extends HTMLElement {
       if(session.floor_id!==this.floor.id)throw new Error("Switch to the calibration beacon’s floor first");
       if(session.capturing||this.calSending)return;
       this.calPoint={x:p[0],y:p[1],floor_id:this.floor.id};this.updateCalibration();
-    }else if(this.tool==="select"){this.selected=d.hit;this.render();}
+    }else if(this.tool==="select"){this.selected=d.hit;this.render();this.revealSelection();}
   }
   selectedObject(){
     if(!this.selected)return null;
@@ -358,6 +388,7 @@ export class BermudaMapView extends HTMLElement {
       if(!floor[kind][index])return null;
       return {get points(){return floor[kind][index];},set points(value){floor[kind][index]=value;}};
     }
+    if(kind==="opening")return this.floor.walls.find(w=>w.id===id)?.openings[this.selected.opening];
     return kind==="scanner"?this.model.scanners.find(s=>s.id===id):kind==="target"?this.model.targets.find(t=>t.id===id):
       this.floor[kind==="wall"?"walls":"rooms"].find(item=>item.id===id);
   }
@@ -395,8 +426,28 @@ export class BermudaMapView extends HTMLElement {
     const picker=select([["",available.length?"Choose unplaced scanner":"All scanners placed"],...available.map(s=>[s.id,s.name])],this.scannerChoice,v=>{this.scannerChoice=v;this.setTool("scanner");});
     picker.setAttribute("aria-label","Unplaced scanners");picker.disabled=!available.length;scanners.append(picker);
     scanners.append(el("p",{class:"hint",text:"Only unplaced scanners are listed. Click the map to place one; edit placed scanners below or with Select / move."}));
-    for(const scanner of this.model.scanners.filter(s=>s.floor_id===this.floor.id))scanners.append(button(scanner.name,()=>{this.selected={kind:"scanner",id:scanner.id};this.tool="select";this.render();}));
+    const placed=this.model.scanners.filter(s=>s.floor_id===this.floor.id);
+    for(const scanner of placed)scanners.append(el("div",{class:"row"},[
+      el("label",{},[el("input",{type:"checkbox",checked:this.groupSelection.has(scanner.id),"aria-label":`Group ${scanner.name}`,onchange:event=>{if(event.target.checked)this.groupSelection.add(scanner.id);else this.groupSelection.delete(scanner.id);}}),el("span",{text:"Group"})]),
+      button(scanner.name+(scanner.group?` [${scanner.group}]`:""),()=>{this.selected={kind:"scanner",id:scanner.id};this.tool="select";this.render();})]));
+    scanners.append(el("p",{class:"hint",text:"Nearby switches at one location? Tick them, then Group selected. They share one signal-weight budget; individual coordinates and calibration remain. Do not group different rooms or opposite sides of a wall. At least three independent, spread-out locations are needed."}),
+      button("Group selected",()=>this.perform(async()=>{
+        const chosen=placed.filter(s=>this.groupSelection.has(s.id));
+        if(chosen.length<2)throw new Error("Tick at least two placed scanners first");
+        const generation=this.authGeneration;
+        const group=await this.ask("Scanner group name",chosen[0].group||"Switch cluster");
+        if(generation!==this.authGeneration||!this.admin||!group?.trim())return;
+        if(group.trim().length>80)throw new Error("Group names must be 80 characters or less");
+        if(this.model.scanners.some(s=>s.group===group.trim()&&s.floor_id!==this.floor.id))throw new Error("Use a different group name on each floor");
+        this.change(()=>{chosen.forEach(s=>s.group=group.trim());this.groupSelection.clear();});
+      })),button("Ungroup selected",()=>this.change(()=>{placed.filter(s=>this.groupSelection.has(s.id)).forEach(s=>s.group="");this.groupSelection.clear();})));
+
     aside.append(scanners);
+    const openings=el("details",{...(["door","window"].includes(this.tool)?{open:""}:{})},[el("summary",{text:"Doors & windows"})]);
+    openings.append(el("div",{class:"row"},[button("Place door",()=>this.setTool("door"),{icon:"door"}),button("Place window",()=>this.setTool("window"),{icon:"window"})]),
+      field("Opening width (m)",this.openingWidth,v=>{this.openingWidth=v;this.drawOpeningPreview();},"number",{min:.1,max:20,step:.1}),
+      el("p",{class:"hint",text:"Choose a tool, then tap an existing wall. Openings snap onto that wall, replacing its signal loss. Doors allow movement by default; windows do not. Select an opening to edit its width, position, loss or movement rule."}));
+    aside.append(openings);
     this.buildSelection(aside);
     const targets=el("details",{open:""},[el("summary",{text:"Tracked beacons"})]);
     for(const target of this.data.discovered.targets){
@@ -456,21 +507,31 @@ export class BermudaMapView extends HTMLElement {
     const matrix=el("details",{},[el("summary",{text:"Live RSSI matrix"})]);this.matrix=el("div",{class:"matrix"});matrix.append(this.matrix);aside.append(matrix);
     this.updateLive();this.restoreSidebar(state);
   }
+  revealSelection(){
+    const box=this.aside?.querySelector("[data-selection]");
+    if(box)this.aside.scrollTop+=box.getBoundingClientRect().top-this.aside.getBoundingClientRect().top;
+  }
   buildSelection(aside){
     const item=this.selectedObject();if(!item)return;
-    const box=el("details",{open:""},[el("summary",{text:`Selected ${this.selected.kind}`})]);
+    const box=el("details",{open:"","data-selection":""},[el("summary",{text:`Selected ${this.selected.kind}`})]);
     if(this.selected.kind==="scanner"){
+      box.append(el("label",{class:"field"},[el("span",{text:"Scanner group"}),select([["","Independent"],...[...new Set(this.model.scanners.filter(s=>s.floor_id===item.floor_id&&s.group).map(s=>s.group))].map(g=>[g,g])],item.group??"",v=>this.change(()=>item.group=v))]));
       for(const key of ["name","x","y","z","offset"])box.append(field(key,item[key],v=>this.change(()=>item[key]=v),key==="name"?"text":"number",{step:.25}));
     }else if(this.selected.kind==="wall"){
       box.append(select(Object.keys(MATERIALS),item.material,v=>this.change(()=>{item.material=v;item.loss=MATERIALS[v];})),
         field("Effective loss dB",item.loss,v=>this.change(()=>item.loss=v),"number",{min:0,max:60,step:.5}),
         field("Thickness m",item.thickness,v=>this.change(()=>item.thickness=v),"number",{min:0,max:5,step:.05}));
-      box.append(button("Add door/opening",()=>this.change(()=>item.openings.push({segment:0,start:.35,end:.65,loss:0,passable:true}))));
-      for(const opening of item.openings){
-        const row=el("div",{class:"item"});for(const key of ["segment","start","end","loss"])row.append(field(key,opening[key],v=>this.change(()=>opening[key]=v),"number",{step:key==="segment"?1:.05}));
-        row.append(el("label",{class:"field"},[el("span",{text:"Passable"}),el("input",{type:"checkbox",checked:opening.passable,onchange:event=>this.change(()=>opening.passable=event.target.checked)})]),
-          button("Remove opening",()=>this.change(()=>item.openings=item.openings.filter(o=>o!==opening))));box.append(row);
-      }
+      box.append(button("Place door",()=>{this.openingWidth=.9;this.setTool("door");},{icon:"door"}),button("Place window",()=>{this.openingWidth=1.2;this.setTool("window");},{icon:"window"}),el("p",{class:"hint",text:"Choose Door or Window and tap its actual position on a wall. Use Select / move to edit or drag an opening."}));
+      for(const [index,opening] of item.openings.entries())box.append(button(`Edit ${opening.kind??(opening.passable?"door":"window")} ${index+1}`,()=>{this.selected={kind:"opening",id:item.id,opening:index};this.tool="select";this.render();}));
+    }else if(this.selected.kind==="opening"){
+      const wall=this.floor.walls.find(w=>w.id===this.selected.id),metrics=openingMetrics(wall,item);
+      const edit=(width,center)=>this.perform(async()=>{const values=resizeOpening(wall,item,width,center);this.change(()=>Object.assign(item,values));});
+      box.append(el("label",{class:"field"},[el("span",{text:"Type"}),select(["door","window","opening"],item.kind??(item.passable?"door":"window"),v=>this.change(()=>{item.kind=v;item.passable=v!=="window";item.loss=v==="window"?2:0;}))]),
+        field("Width (m)",Number(metrics.width.toFixed(3)),v=>edit(v,metrics.center),"number",{min:.1,max:metrics.length,step:.1}),
+        field("Centre along segment (m)",Number(metrics.center.toFixed(3)),v=>edit(metrics.width,v),"number",{min:0,max:metrics.length,step:.1}),
+        field("Signal loss (dB)",item.loss,v=>this.change(()=>item.loss=v),"number",{min:0,max:60,step:.5}),
+        el("label",{class:"field"},[el("span",{text:"Allow movement through"}),el("input",{type:"checkbox",checked:item.passable,onchange:event=>this.change(()=>item.passable=event.target.checked)})]),
+        el("p",{class:"hint",text:"Signal loss replaces the wall loss here. Windows block movement by default; passable doors allow the tracker to follow room transitions. Values are effective estimates: tune or calibrate, not physical guarantees."}));
     }else if(this.selected.kind==="room"){
       box.append(field("Name",item.name,v=>this.change(()=>item.name=v)),select([["","No HA area"],...this.data.areas.map(a=>[a.id,a.name])],item.area_id,v=>this.change(()=>item.area_id=v)));
     }else if(this.selected.kind==="target")return;
@@ -481,7 +542,8 @@ export class BermudaMapView extends HTMLElement {
       else {const key=kind==="wall"?"walls":"rooms";f[key].find(s=>s.id===this.selected.id).points=ps;}const valid=await command(this.hass,"import",{map:candidate,apply:false});this.change(()=>this.model=valid);})));
     }
     box.append(button("Delete selected",()=>this.change(()=>{
-      if(this.selected.kind==="scanner")this.model.scanners=this.model.scanners.filter(s=>s!==item);
+      if(this.selected.kind==="opening")this.floor.walls.find(w=>w.id===this.selected.id).openings.splice(this.selected.opening,1);
+      else if(this.selected.kind==="scanner")this.model.scanners=this.model.scanners.filter(s=>s!==item);
       else if(["walkable","excluded"].includes(this.selected.kind))this.floor[this.selected.kind].splice(Number(this.selected.id),1);
       else {const key=this.selected.kind==="wall"?"walls":"rooms";this.floor[key]=this.floor[key].filter(s=>s!==item);}this.selected=null;
     })));aside.append(box);
@@ -523,19 +585,19 @@ export class BermudaMapView extends HTMLElement {
     if(this.liveStatus)this.liveStatus.textContent=`Bermuda: ${this.live?.source_ok?"connected":"unavailable"} · ${this.live?.readings?.length??0} fresh readings · ${this.dirty?"unsaved edits":"saved"}`;
     if(this.targetStatus){this.targetStatus.replaceChildren();for(const target of this.model.targets){
       const p=this.live?.positions?.[target.id];this.targetStatus.append(el("div",{class:"item"},[
-        el("strong",{text:target.name}),el("div",{class:"quality",text:`${p?.status??"no_data"}${p?.outside_map?" (outside map)":""} · ${p?.area??"unknown area"} · ${p?.contributors??0} receivers · ${p?.age??"—"} s old`}),
+        el("strong",{text:target.name}),el("div",{class:"quality",text:`${p?.status??"no_data"}${p?.outside_map?" (outside map)":""} · ${p?.area??"unknown area"} · ${p?.contributors??0} receivers / ${p?.effective_contributors??p?.receiver_groups??"—"} independent locations · ${p?.age??"—"} s old`}),
         el("div",{class:"quality",text:`Uncertainty: ${p?.uncertainty??"—"} m · RSSI residual: ${p?.residual_rms??"—"} dB`}),
         el("div",{class:"quality",text:p?.tracking_state?`Motion: ${p.tracking_state} · ${p.walls_used??0} walls · max signal loss ${p.wall_loss_max??0} dB${p.recovery_updates?` · jump evidence ${p.recovery_updates}/${this.model.options.reacquire_updates??3}`:""}`:""})]));}}
     if(this.calApply)this.calApply.disabled=!this.live?.calibration?.fit?.improved||!!this.live?.calibration?.capturing;
     if(this.calStatus)this.calStatus.textContent=JSON.stringify(this.live?.calibration??{hint:"No active session. Revert is available until integration reload."},null,2);
     if(this.matrix){
-      const table=el("table");table.append(el("tr",{},[el("th",{text:"Beacon / scanner"}),el("th",{text:"dBm"}),el("th",{text:"Age"}),el("th",{text:"Wall loss"}),el("th",{text:"Model residual"})]));
+      const table=el("table");table.append(el("tr",{},[el("th",{text:"Beacon / scanner"}),el("th",{text:"dBm"}),el("th",{text:"Age"}),el("th",{text:"Wall loss"}),el("th",{text:"Model residual"}),el("th",{text:"Group / weight"})]));
       for(const reading of this.live?.readings??[]){
         const target=this.model.targets.find(t=>t.id===reading.target_id)?.name??reading.target_id;
         const scanner=this.model.scanners.find(s=>s.id===reading.scanner_id)?.name??reading.scanner_id;
         const diagnostic=this.live?.positions?.[reading.target_id]?.scanner_diagnostics?.find(d=>d.scanner_id===reading.scanner_id);
         table.append(el("tr",{},[el("td",{text:`${target} / ${scanner}`}),el("td",{text:reading.rssi}),el("td",{text:reading.age}),
-          el("td",{text:diagnostic?`${diagnostic.wall_loss} dB`:"—"}),el("td",{text:diagnostic?`${diagnostic.residual} dB`:"—"})]));
+          el("td",{text:diagnostic?`${diagnostic.wall_loss} dB`:"—"}),el("td",{text:diagnostic?`${diagnostic.residual} dB`:"—"}),el("td",{text:diagnostic?`${diagnostic.group||"Independent"} / ${diagnostic.weight}`:"—"})]));
       }this.matrix.replaceChildren(table);
     }
   }

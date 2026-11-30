@@ -72,14 +72,15 @@ expired results clear coordinates/area/trails. Sensor reads use the same freshne
 
 `Scanner`: stable registry/source identity, floor ID, x/y/z metres, correction dB, enabled.
 A scanner rename never changes its map position. Explicitly confirm identity migration if source
-identifiers change. Neighbouring scanners count as separate receivers but poor geometry is flagged.
+identifiers change. Optional named same-floor groups share one evidence budget. Geometry/temporal and calibration logic count independent groups; each receiver retains its true coordinates and offset. Missing/stale members cannot increase group weight.
 
 `Map` schema v1:
 - revision, map ID/name, floors (floor ID, label, HA floor reference, elevation)
 - background asset ID/transform/opacity; no arbitrary server paths or remote URLs
 - walkable/excluded polygons, room polygons and HA area mappings
 - wall segments/polyline, material group, effective loss dB, optional thickness
-- openings with radio loss and movement passability
+- typed door/window/opening segments with radio loss and independent movement passability; no overlapping ranges
+- named same-floor scanner groups; ungrouped receivers default to independent
 - scanner placements, target preferences, grouped calibration coefficients
 - solver options/limits; no raw personal observation history in standard export
 

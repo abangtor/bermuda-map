@@ -3,6 +3,8 @@ const paths = {
   pan:"M8 11V5a1.5 1.5 0 0 1 3 0v6m0-4a1.5 1.5 0 0 1 3 0v4m0-3a1.5 1.5 0 0 1 3 0v4m0-2a1.5 1.5 0 0 1 3 0v5c0 4-3 6-6 6h-2c-2 0-3-1-4-3l-4-6c-1-2 1-3 2-2l2 2",
   select:"M5 3l14 9-7 1-3 7z",
   scanner:"M9 14h6v6H9zM12 14V8m-3 2a4 4 0 0 1 6 0M6 7a8 8 0 0 1 12 0",
+  door:"M5 21V3h14v18M9 21V5l8-2v18zm5-9h1",
+  window:"M3 4h18v16H3zM12 4v16M3 12h18",
   wall:"M3 4h18v16H3zM3 9h18M3 15h18M9 4v5m6 0v6M9 15v5",
   room:"M4 3h16v18h-5m-6 0H4V3m5 18v-5h6v5",
   walkable:"M8 10c-3 0-4 7-1 8s4-7 1-8zm8-5c-3 0-4 7-1 8s4-7 1-8M9 5v1m9 12v1",

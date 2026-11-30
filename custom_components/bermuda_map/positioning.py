@@ -9,6 +9,7 @@ from statistics import median
 
 from .geometry import crossing, inside, search_bounds, spread, walkable
 from .tracking import NavigationGrid
+from .receiver_groups import receiver_weights, independent_receivers
 
 
 def prediction(point, scanner, floor, options, reference):
@@ -219,14 +220,21 @@ class PositionEngine:
             dt = max(.05, now - old["clock"]) if old else 999
             use_prior = bool(anchor and old.get("posterior") is not None
                 and dt < options["max_age"] and now-old["stamp"] < options["max_age"])
-            age_weights = [exp(-max(0, now-o.stamp) / max(1, options["max_age"] / 2)) for o in obs]
+            reliability = {o.scanner_id: exp(-max(0, now-o.stamp) / max(1, options["max_age"] / 2)) for o in obs}
+            receivers = [placements[o.scanner_id] for o in obs]
+            grouped_weights = receiver_weights(receivers, reliability)
+            age_weights = [grouped_weights[o.scanner_id] for o in obs]
+            independent = independent_receivers(receivers, reliability, minimum=.35)
+            new_groups = independent_receivers([placements[o.scanner_id] for o in obs
+                if o.stamp > previous_stamps.get(o.scanner_id, 0)])
+            group_count = len(independent_receivers(receivers))
 
             def radio_cost(values):
                 residuals = [o.rssi-v-target["reference_rssi"] for o,v in zip(obs, values)]
                 # A tightly regularized common power offset absorbs modest body/orientation
                 # changes; it must not explain away the scanner-to-scanner wall pattern.
                 bias = max(-6, min(6, sum(w*max(-12, min(12, r)) for w,r in zip(age_weights,residuals)) /
-                    (sum(age_weights) + (options["noise"] / 3) ** 2))) if len(obs)>=4 else 0
+                    (sum(age_weights) + (options["noise"] / 3) ** 2))) if group_count>=4 else 0
                 cost = .5 * (bias / 3) ** 2
                 cost += sum(w * 2.5 * log1p(((r-bias)/noise[o.scanner_id]) ** 2 / 4)
                             for o,w,r in zip(obs,age_weights,residuals))
@@ -250,24 +258,24 @@ class PositionEngine:
                     return results
                 local_best = min(distances, key=radio_scores.__getitem__) if distances else None
                 mismatch = local_best is None or (global_best not in distances and
-                    radio_scores[local_best] - radio_scores[global_best] > max(2.5, len(obs)*.5))
+                    radio_scores[local_best] - radio_scores[global_best] > max(2.5, group_count*.5))
                 if mismatch:
                     point = grid[global_best]
                     last = old.get("recovery")
                     consistent = last and hypot(point[0]-last["point"][0],point[1]-last["point"][1]) < max(2,options["resolution"]*3)
                     recovery = {"point": point, "count": last["count"] if consistent else 0,
                                 "since": last["since"] if consistent else now}
-                    if new_readings >= min(2,len(obs)):
+                    if len(new_groups) >= min(2,group_count):
                         recovery["count"] += 1
                     reacquired = (recovery["count"] >= options.get("reacquire_updates",3)
-                                  and now-recovery["since"] >= 2 and len(obs)>=3)
+                                  and now-recovery["since"] >= 2 and len(independent)>=3)
                     if reacquired:
                         use_prior = False
                         recovery = None
                     else:
                         reacquiring = True
             # Only the fraction of genuinely new receiver observations reinforces history.
-            novelty = max(1 / max(1,len(obs)), new_readings / max(1,len(obs)))
+            novelty = max(1 / max(1,group_count), len(new_groups) / max(1,group_count))
             scores = [score * novelty - log(max(prior.get(i,0),1e-300))
                       if use_prior and i in distances else
                       float("inf") if use_prior else score
@@ -300,7 +308,7 @@ class PositionEngine:
                 > max(2, options["resolution"] * 3)
                 and scores[i] - minimum < 0.35
             ]
-            usable = [placements[o.scanner_id] for o,w in zip(obs,age_weights) if w >= .35]
+            usable = independent
             enough = spread(usable)
             status = (
                 "insufficient_geometry"
@@ -419,19 +427,21 @@ class PositionEngine:
                     [round(grid[i][0], 2), round(grid[i][1], 2)]
                     for i in ([best] + alternatives[:1])
                 ],
-                model_cost=round(radio_scores[best] / max(1, len(obs)), 4),
+                model_cost=round(radio_scores[best] / max(1, sum(age_weights)), 4),
                 tracking_state="reacquiring" if reacquiring else "reacquired" if reacquired else "map_constrained" if use_prior else "initializing",
                 walls_used=len(floor["walls"]),
                 wall_loss_max=round(max(crossing(bestpoint,(placements[o.scanner_id]["x"],placements[o.scanner_id]["y"]),floor["walls"]) for o in obs),2),
                 radio_bias=round(radio_cost([prediction(bestpoint,placements[o.scanner_id],floor,options,0) for o in obs])[1],2),
                 scanner_diagnostics=[{
                     "scanner_id": o.scanner_id,
+                    "group": placements[o.scanner_id].get("group", ""),
                     "wall_loss": round(crossing(bestpoint,(placements[o.scanner_id]["x"],placements[o.scanner_id]["y"]),floor["walls"]),2),
                     "residual": round(o.rssi-prediction(bestpoint,placements[o.scanner_id],floor,options,target["reference_rssi"]),2),
                     "noise": round(noise[o.scanner_id],2),
                     "weight": round(weight,3),
                 } for o,weight in zip(obs,age_weights)],
                 effective_contributors=len(usable),
+                receiver_groups=group_count,
                 new_readings=new_readings,
                 reachable_cells=len(distances) if use_prior else len(grid),
                 recovery_updates=recovery["count"] if recovery else 0,
@@ -502,7 +512,7 @@ class PositionEngine:
                 and o.scanner_id in ids
                 and now - o.stamp <= model["options"]["max_age"]
             }
-            if len(heard) < 3:
+            if len(independent_receivers([s for s in model["scanners"] if s["id"] in heard])) < 3:
                 continue
             key = floor["id"]
             if key not in self.floor_engines:

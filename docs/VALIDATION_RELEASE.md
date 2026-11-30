@@ -101,3 +101,13 @@ pinch while drawing (no geometry mutations), touch cancellation and one-finger p
 It checks accessible icon-header actions, >=44px button height, independent scrolling,
 portrait/landscape layout and no document overflow. Existing desktop/card/calibration
 regressions still run. This is not physical-phone, Safari or HA Companion App delivery proof.
+
+
+## dev.12 group/opening regression
+
+Six pure checks cover duplicate-invariant RF evidence/uncertainty and calibration validation,
+group geometry/freshness, persisted membership/cross-floor rejection, typed windows versus
+legacy doors, and overlap rejection. The single synthetic browser smoke exercises grouping
+through checkboxes/dialog, door/window placement on a polyline, width/loss editing, dragging,
+delete/undo/save, plus actual browser-emulated touch placement and selection. It retains the
+existing mobile/scroll/calibration checks. No HA deployment or physical RF acceptance performed.

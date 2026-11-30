@@ -238,6 +238,45 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.deepEqual(await panel.evaluate(p=>p.floor.excluded[0][0]),[1.75,3.75]);
     await panel.getByRole('button',{name:'Delete selected',exact:true}).click();
     assert.equal(await panel.evaluate(p=>p.floor.excluded.length),0);
+    // Group real controls, then place/edit/drag typed openings on an actual polyline.
+    await panel.evaluate(p=>{
+      window.beforeGroups={map:structuredClone(p.model),saved:structuredClone(p.data.map)};
+      p.floor.walls=[{id:'typed-wall',points:[[1,2],[9,2],[9,7]],material:'concrete',loss:12,thickness:.15,openings:[]}];
+      p.setTool('pan');
+    });
+    await panel.getByRole('checkbox',{name:'Group Scanner 0',exact:true}).check();
+    await panel.getByRole('checkbox',{name:'Group Scanner 1',exact:true}).check();
+    await panel.getByRole('button',{name:'Group selected',exact:true}).click();
+    await panel.getByRole('textbox',{name:'Scanner group name',exact:true}).fill('Switch pair');
+    await panel.getByRole('button',{name:'OK',exact:true}).click();
+    assert.deepEqual(await panel.evaluate(p=>p.model.scanners.slice(0,2).map(s=>s.group)),['Switch pair','Switch pair']);
+    await panel.getByRole('button',{name:'Door',exact:true}).click();
+    await moveWorld(4,2);
+    assert.equal(await panel.locator('[data-opening-preview]').count(),1);
+    await clickWorld(4,2);
+    assert.equal(await panel.evaluate(p=>p.floor.walls[0].openings[0].passable),true);
+    await panel.getByRole('button',{name:'Window',exact:true}).click();
+    await clickWorld(9,5);
+    assert.deepEqual(await panel.evaluate(p=>{const o=p.floor.walls[0].openings[1];return [o.kind,o.segment,o.loss,o.passable];}),['window',1,2,false]);
+    await panel.getByRole('button',{name:'Select / move',exact:true}).click();
+    await clickWorld(9,5);
+    assert.equal(await panel.evaluate(p=>p.selected.kind),'opening');
+    await panel.getByLabel('Signal loss (dB)',{exact:true}).fill('4');
+    await panel.getByLabel('Signal loss (dB)',{exact:true}).press('Tab');
+    assert.equal(await panel.evaluate(p=>p.floor.walls[0].openings[1].loss),4);
+    await panel.getByLabel('Width (m)',{exact:true}).fill('1.6');
+    await panel.getByLabel('Width (m)',{exact:true}).press('Tab');
+    assert.ok(await panel.evaluate(p=>{const o=p.floor.walls[0].openings[1];return Math.abs((o.end-o.start)*5-1.6)<1e-8;}));
+    await clickWorld(4,2);await page.mouse.down();await moveWorld(5,2);await page.mouse.up();
+    assert.ok(await panel.evaluate(p=>{const o=p.floor.walls[0].openings[0];return Math.abs((o.start+o.end)/2-.5)<1e-6;}));
+    await panel.getByRole('button',{name:'Delete selected',exact:true}).click();
+    assert.equal(await panel.evaluate(p=>p.floor.walls[0].openings.length),1);
+    await panel.getByRole('button',{name:'Undo',exact:true}).click();
+    assert.equal(await panel.evaluate(p=>p.floor.walls[0].openings.length),2);
+    await panel.evaluate(p=>p.save());
+    assert.equal(await panel.evaluate(p=>p.data.map.scanners[0].group),'Switch pair');
+    assert.equal(await panel.evaluate(p=>p.data.map.floors[0].walls[0].openings[1].kind),'window');
+    await panel.evaluate(p=>{p.model=window.beforeGroups.map;p.data.map=window.beforeGroups.saved;p.selected=null;p.dirty=false;p.undoStack=[];p.redoStack=[];p.setTool('pan');});
     // Portable bundles use only authenticated existing APIs and rewrite uploaded image IDs.
     const portable=await page.evaluate(async()=>{
       const {exportBundle,prepareImport,applyImport}=await import('/bundle.js');
@@ -338,6 +377,15 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.equal(await touchPage.evaluate(()=>document.scrollingElement.scrollTop),0);
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollWidth<=innerWidth+1));
+    // Touch placement uses the same wall projection, not inaccurate grid snapping.
+    await mobile.evaluate(p=>{p.floor.walls=[{id:'touch-openings',points:[[2,2],[8,2]],material:'brick',loss:7,thickness:.15,openings:[]}];p.resetView();});
+    await mobile.getByRole('combobox',{name:'Drawing tool'}).selectOption('door');
+    const doorPoint=await mobilePoint(5,2);await touchPage.touchscreen.tap(doorPoint.x,doorPoint.y);
+    assert.equal(await mobile.evaluate(p=>p.floor.walls[0].openings[0].kind),'door');
+    await mobile.getByRole('combobox',{name:'Drawing tool'}).selectOption('select');
+    await touchPage.touchscreen.tap(doorPoint.x,doorPoint.y);
+    assert.equal(await mobile.evaluate(p=>p.selected.kind),'opening');
+    assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await touchPage.screenshot({path:'/tmp/bermuda-map-mobile.png'});
     await touchPage.setViewportSize({width:844,height:390});
     await touchPage.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -346,6 +394,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await touchPage.close();
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

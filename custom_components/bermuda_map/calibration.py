@@ -5,6 +5,7 @@ from math import hypot, log1p
 from statistics import median
 
 from .positioning import prediction
+from .receiver_groups import receiver_weights, independent_receivers, weighted_quantile
 
 
 def fit(model, samples):
@@ -29,45 +30,49 @@ def fit(model, samples):
     target = next(t for t in candidate["targets"] if t["id"] == target_id)
     scanners = {s["id"]: s for s in candidate["scanners"] if s["floor_id"] == floor_id}
     ids = {sid for point in train for sid in point["readings"] if sid in scanners}
-    if len(ids) < 3:
-        raise ValueError("Calibration requires readings from three placed scanners")
+    if len(independent_receivers([scanners[sid] for sid in sorted(ids)])) < 3:
+        raise ValueError("Calibration requires readings from three independent scanner locations/groups")
     anchor = sorted(ids)[0]
     # Fix the existing anchor offset, not an invented zero: recalibration must
     # not destroy an already valid receiver correction.
     initial_offsets = {sid: scanners[sid]["offset"] for sid in ids}
-    if any(len(set(point["readings"]) & ids) < 3 for point in held):
-        raise ValueError("Held-out spots need three scanners also seen at training spots; capture more spots with overlapping coverage")
+    if any(len(independent_receivers([scanners[sid] for sid in point["readings"] if sid in ids])) < 3 for point in held):
+        raise ValueError("Held-out spots need three independent scanner locations/groups also seen at training spots; capture more spots with overlapping coverage")
     groups = sorted({w["material"] for w in floor["walls"]})[:6]
 
     def errors(points, m):
         f = next(f for f in m["floors"] if f["id"] == floor_id)
         t = next(t for t in m["targets"] if t["id"] == target_id)
         ss = {s["id"]: s for s in m["scanners"]}
-        return [
-            abs(
-                r
-                - prediction(
-                    (p["x"], p["y"]), ss[sid], f, m["options"], t["reference_rssi"]
-                )
-            )
-            for p in points
-            for sid, r in p["readings"].items()
-            if sid in scanners
-        ]
+        result = []
+        for point in points:
+            weights = receiver_weights([ss[sid] for sid in point["readings"] if sid in scanners])
+            result.extend((abs(r - prediction((point["x"], point["y"]), ss[sid], f,
+                m["options"], t["reference_rssi"])), weights[sid])
+                for sid, r in point["readings"].items() if sid in scanners)
+        return result
 
     # Remove large common transmitter bias analytically before local refinement.
     # The old bounded coordinate walk could exhaust its passes before reaching it.
+    initial_weights = {id(point): receiver_weights([scanners[sid] for sid in point["readings"] if sid in scanners]) for point in train}
     residuals = [
-        r - prediction((p["x"], p["y"]), scanners[sid], floor,
-                       candidate["options"], target["reference_rssi"])
+        (r - prediction((p["x"], p["y"]), scanners[sid], floor,
+                       candidate["options"], target["reference_rssi"]), initial_weights[id(p)][sid])
         for p in train for sid, r in p["readings"].items() if sid in scanners
     ]
     target["reference_rssi"] = max(-100, min(-30,
-        target["reference_rssi"] + median(residuals)))
+        target["reference_rssi"] + weighted_quantile(residuals)))
 
     def objective():
-        es = errors(train, candidate)
-        return sum(min(e * e, 24 * e) for e in es) / max(1, len(es)) + 0.02 * sum(
+        weighted, total = 0.0, 0.0
+        for point in train:
+            weights = receiver_weights([scanners[sid] for sid in point["readings"] if sid in scanners])
+            for sid, weight in weights.items():
+                error = abs(point["readings"][sid] - prediction((point["x"], point["y"]),
+                    scanners[sid], floor, candidate["options"], target["reference_rssi"]))
+                weighted += weight * min(error * error, 24 * error)
+                total += weight
+        return weighted / max(1, total) + 0.02 * sum(
             (scanners[s]["offset"] - initial_offsets[s]) ** 2 for s in ids if s != anchor
         )
 
@@ -112,9 +117,9 @@ def fit(model, samples):
 
     def summary(es):
         return {
-            "median_rssi_error": round(median(es), 2),
+            "median_rssi_error": round(weighted_quantile(es), 2),
             "p90_rssi_error": round(
-                sorted(es)[min(len(es) - 1, int(0.9 * len(es)))], 2
+                weighted_quantile(es, .9), 2
             ),
         }
 
@@ -141,8 +146,9 @@ def fit(model, samples):
             readings = [(sid, r) for sid, r in point["readings"].items() if sid in ss]
             # Robust RF-only estimate, without movement priors or true-position
             # tie breaking. Never omit a difficult held-out spot from the score.
+            weights = receiver_weights([ss[sid] for sid, _ in readings])
             def cost(i):
-                return sum(log1p(((r-predicted[sid][i])/noise)**2 / 4)
+                return sum(weights[sid] * log1p(((r-predicted[sid][i])/noise)**2 / 4)
                            for sid, r in readings)
             q = grid[min(range(len(grid)), key=cost)]
             errs.append(hypot(q[0]-point["x"], q[1]-point["y"]))
@@ -152,7 +158,7 @@ def fit(model, samples):
     after_pos = position_errors(candidate)
     # Allow only grid quantization, not arbitrary degradation in metre accuracy.
     tolerance = model["options"]["resolution"] / 2
-    rssi_gain = median(before) - median(after)
+    rssi_gain = weighted_quantile(before) - weighted_quantile(after)
     position_gain = median(before_pos) - median(after_pos)
     if rssi_gain < 0.1:
         reason = ("No meaningful held-out signal improvement (less than 0.1 dB). "
@@ -215,6 +221,7 @@ def fit_floor_model(model, samples):
     def estimates(points):
         values = []
         for p in points:
+            weights = receiver_weights([scanners[sid] for sid in p["readings"] if sid in scanners])
             for sid, rssi in p["readings"].items():
                 scanner = scanners.get(sid)
                 if not scanner:
@@ -229,15 +236,15 @@ def fit_floor_model(model, samples):
                     {**model["options"], "floor_loss": 0},
                     target["reference_rssi"],
                 )
-                values.append((baseline - rssi, floors))
+                values.append((baseline - rssi, floors, weights[sid]))
         return values
 
     a, b = estimates(train), estimates(held)
-    if len(a) < 6 or len(b) < 3:
+    if sum(w for _, _, w in a) < 6 - 1e-9 or sum(w for _, _, w in b) < 3 - 1e-9:
         raise ValueError("Need cross-floor readings at training and held-out points")
-    value = max(0, min(40, median(loss / n for loss, n in a)))
-    before = median(abs(loss - n * model["options"]["floor_loss"]) for loss, n in b)
-    after = median(abs(loss - n * value) for loss, n in b)
+    value = max(0, min(40, weighted_quantile([(loss / n, w) for loss, n, w in a])))
+    before = weighted_quantile([(abs(loss - n * model["options"]["floor_loss"]), w) for loss, n, w in b])
+    after = weighted_quantile([(abs(loss - n * value), w) for loss, n, w in b])
     improved = after <= before and after < 8
     candidate = deepcopy(model)
     candidate["options"]["floor_loss"] = round(value, 2)

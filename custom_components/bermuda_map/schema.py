@@ -220,15 +220,21 @@ def validate_map(data):
                 end = number(op["end"], 0, 1)
                 if start >= end:
                     raise ValueError("Opening start must precede end")
-                if not isinstance(op.get("passable", True), bool):
+                if not isinstance(op.get("passable", op.get("kind") != "window"), bool):
                     raise ValueError("Invalid opening")
+                kind = op.get("kind", "door" if op.get("passable", True) else "window")
+                if kind not in ("door", "window", "opening"):
+                    raise ValueError("Unknown opening type")
+                if any(o["segment"] == seg and start < o["end"] - 1e-9 and end > o["start"] + 1e-9 for o in openings):
+                    raise ValueError("Wall openings must not overlap")
                 openings.append(
                     {
+                        "kind": kind,
                         "segment": seg,
                         "start": start,
                         "end": end,
-                        "loss": number(op.get("loss", 0), 0, 60),
-                        "passable": op.get("passable", True),
+                        "loss": number(op.get("loss", 2 if kind == "window" else 0), 0, 60),
+                        "passable": op.get("passable", kind != "window"),
                     }
                 )
             out["walls"].append(
@@ -267,6 +273,7 @@ def validate_map(data):
                     y=number(item["y"], 0, floor["height"]),
                     z=number(item.get("z", 1.2), 0, 10),
                     offset=number(item.get("offset", 0), -30, 30),
+                    group=text(item.get("group", ""), 80).strip(),
                 )
             else:
                 if fid is None and not result["options"]["floor_loss_calibrated"]:
@@ -286,4 +293,9 @@ def validate_map(data):
                     calibrated=boolean(item.get("calibrated", False)),
                 )
             result[field].append(common)
+    group_floors = {}
+    for scanner in result["scanners"]:
+        group = scanner["group"]
+        if group and group_floors.setdefault(group, scanner["floor_id"]) != scanner["floor_id"]:
+            raise ValueError("Scanner groups must stay on one floor")
     return deepcopy(result)

@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.11
+# Implementation status — 0.1.0-dev.12
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,22 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Scanner groups and usable openings in dev.12
+
+- Select placed scanners with checkboxes and Group selected / Ungroup selected; named
+  same-floor groups persist in maps/imports/exports. Each retains its position and offset.
+- Shared age-weighted influence budget per group in RF scoring, power bias, calibration
+  objective and held-out errors/grid. Geometry, temporal novelty/reacquisition and automatic
+  floor eligibility count independent groups, not correlated switch quantities.
+- RSSI matrix shows group/effective weight, and position details distinguish receiver and
+  independent-location counts. No automatic grouping across walls or invented positions.
+- Door/Window tools project taps onto actual polyline segments with a placement preview,
+  width in metres, overlap checks, select/drag/resize/delete/undo, effective dB loss and
+  independent movement passability. Windows default to 2 dB/non-passable, doors to 0 dB/passable;
+  these are starting estimates, not measured material specifications. Existing openings load.
+- 41 focused checks and expanded synthetic Chromium desktop/emulated-touch smoke pass.
+  No deployment, actual HA rendering, physical phone or measured RF improvement claim.
 
 ## Mobile usability in dev.11
 

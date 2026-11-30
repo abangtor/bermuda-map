@@ -2,7 +2,7 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.11.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.12.** The backend and bundled frontend are implemented.
 > Thirty-five focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
@@ -236,6 +236,29 @@ re-adding creates a new config-entry store. **Export configuration** produces li
 (30 MiB file limit). Import validates geometry before uploading images, assigns new local asset
 IDs and asks for confirmation before replacing the map. Treat bundles as private household data. Orphan images are not
 removed automatically; the authenticated admin asset-delete endpoint refuses in-use assets.
+
+## Nearby wall switches, doors and windows
+
+**Scanner groups:** in Scanners, tick switches that occupy one physical receiver location
+and choose **Group selected**, then name the group. Groups share one evidence budget in
+positioning and calibration; each switch keeps its real coordinates and calibration offset.
+Use **Ungroup selected** or a selected scanner's group dropdown to change membership.
+Do not group different rooms or switches on opposite sides of a wall. Three independent,
+well-spread receiver locations are still needed for a useful 2D estimate; more nearby switches
+are not extra geometric references. Grouping is manual and does not itself calibrate RSSI offsets.
+
+**Doors/windows:** draw walls first, choose **Door** or **Window** in the toolbar/mobile
+picker (also available in Doors & windows), then tap their actual location on a wall.
+A preview follows the pointer and snaps to the nearest wall segment. Width is set in metres;
+placement refuses overlapping openings. With **Select / move**, tap an opening to edit its
+width, centre along its segment, effective signal loss and **Allow movement through**.
+Drag to reposition it along its wall polyline. Delete/undo and normal Save work as with walls.
+
+An opening's dB loss **replaces** the wall loss for rays crossing it. Doors start at 0 dB
+and allow movement; windows start at 2 dB and block movement. Adjust these effective
+estimates for your materials/door state; windows and closed doors are not assumed radio-proof.
+This does not automatically bind to HA door/window contact sensors. Save the map before
+calibration, and capture points in several rooms/on both sides of important walls.
 
 ## Development / release
 
