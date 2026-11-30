@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.6
+# Implementation status — 0.1.0-dev.7
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,16 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Guided calibration in dev.7
+
+- Choose a spot, move there, explicitly start the 12-second capture. Map overlay shows beacon,
+  step, point count and hold-still/move/retry instructions, even with the sidebar hidden.
+- Marked spot has a shrinking countdown ring anchored to its coordinates. HA publishes capture
+  duration/remaining time; a local animation never declares success before server confirmation.
+- Confirmed points allow movement; insufficient data offers retry. Capture is locked against
+  extra map clicks, floor-specific and cleaned up on disconnect/cancel. Timer state is not saved.
+- Focused checks and synthetic browser smoke pass; not automatically deployed or live-HA verified.
 
 ## Scanner picker in dev.6
 

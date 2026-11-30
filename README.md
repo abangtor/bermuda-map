@@ -2,11 +2,11 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.6.** The backend and bundled frontend are implemented.
-> Nineteen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> **Development build: 0.1.0-dev.7.** The backend and bundled frontend are implemented.
+> Twenty-one focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
-> The dev.6 scanner-picker update has focused local checks but has not been deployed automatically.
+> The dev.7 guided-calibration update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
@@ -83,8 +83,10 @@ pockets, bodies and multipath affect accuracy. Do not expect sub-metre tracking.
 ## Calibration
 
 Save first. Choose a beacon on a known floor and press **Start**. In **Calibration point**
-mode, click at least five different known positions, holding the beacon still for each
-12-second capture. Each point needs at least two new readings from three placed scanners.
+mode, mark a known spot, move there with the beacon, then press **Start recording (12s)**.
+The marked spot displays a shrinking countdown ring. Hold still until **Point recorded / You can
+move now** appears; reaching zero alone is not confirmation. Repeat at least five different
+positions. If insufficient readings arrive, retry the spot instead of moving on. Each point needs at least two new readings from three placed scanners.
 Press **Fit**: the constrained fit fixes one receiver as reference and holds out entire points.
 **Apply** is permitted only when held-out RSSI error improves without worsening held-out
 median position error. Calibration never silently applies itself.

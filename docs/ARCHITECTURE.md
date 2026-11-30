@@ -241,3 +241,12 @@ preserves the direction at floor bounds. Angle constraints take priority over th
 `view.js` updates a pointer-transparent SVG overlay on hover and Control key changes, without
 rebuilding map children or sidebar controls on every mouse move. Global modifier/blur listeners
 are attached/detached with the element. Preview state is transient, never persisted or added to undo.
+
+## dev.7 calibration guidance
+
+Calibration live status includes safe capture geometry, duration and remaining seconds, plus
+last confirmed/failed point geometry; monotonic server stamps and raw buffers remain private.
+The editor marks a pending spot without starting capture. Explicit Start recording sends the
+existing capture command. Browser monotonic elapsed time animates only the ring; backend
+capturing/last_capture remains authoritative for movement permission. The overlay remains
+visible with controls hidden and is floor-scoped. Timers stop on completion/cancel/disconnect.

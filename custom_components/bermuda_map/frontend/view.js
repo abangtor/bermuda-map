@@ -1,3 +1,4 @@
+import {calibrationProgress, drawCalibration} from "./calibration-ui.js";
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
 import {draw, svgNode, worldPoint, defaultView} from "./renderer.js";
 import {styles} from "./styles.js";
@@ -31,14 +32,15 @@ export class BermudaMapView extends HTMLElement {
   get hass(){return this._hass;}
   connectedCallback(){this.viewportCleanup?.();if(!this.readOnly)this.viewportCleanup=bindPanelViewport(this);window.addEventListener("beforeunload",this.beforeUnload);window.addEventListener("keydown",this.wallKey);window.addEventListener("keyup",this.wallKey);window.addEventListener("blur",this.wallBlur);if(this.hass&&!this.unsubscribe)this.connect();}
   disconnectedCallback(){this.viewportCleanup?.();this.viewportCleanup=null;this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);window.removeEventListener("keydown",this.wallKey);window.removeEventListener("keyup",this.wallKey);window.removeEventListener("blur",this.wallBlur);this.wallBlur();this.teardown();this.clearImages();}
-  teardown(){this.unsubscribe?.();this.unsubscribe=null;clearTimeout(this.retry);this.retry=null;}
+  acceptLive(live){this.live=live;this.calibrationReceived=performance.now();if(!live?.calibration||live.calibration.capturing)this.calPoint=null;}
+  teardown(){clearInterval(this.calTimer);this.calTimer=null;this.calPoint=null;this.unsubscribe?.();this.unsubscribe=null;clearTimeout(this.retry);this.retry=null;}
   clearImages(){for(const url of this.images.values())URL.revokeObjectURL(url);this.images.clear();}
   async connect(){
     if(this.connecting||!this.hass)return;this.connecting=true;const authGeneration=this.authGeneration;
     try{
       const data=await this.hass.callWS({type:"bermuda_map/bootstrap"});
       if(!this.isConnected||authGeneration!==this.authGeneration)return;
-      this.data=data;if(!this.dirty)this.model=clone(data.map);this.live=data.live;this.error="";
+      this.data=data;if(!this.dirty)this.model=clone(data.map);this.acceptLive(data.live);this.error="";
       if(this.admin&&!this.dirty){
         const draft=recoverDraft(this.hass.connection,this.hass.user.id,data.entry_id);
         if(draft){
@@ -52,7 +54,7 @@ export class BermudaMapView extends HTMLElement {
         if(authGeneration!==this.authGeneration)return;
         if(message.access_revoked){forgetDraft(this.hass.connection);this.teardown();this.data=null;this.model=null;this.clearImages();this.error="Location access revoked";this.render();return;}
         if(message.unloaded){this.teardown();this.data=null;this.render();this.retry=setTimeout(()=>this.connect(),2500);return;}
-        this.live=message;
+        this.acceptLive(message);
         if(message.map_revision!==this.model?.revision&&!this.dirty){this.refresh();return;}
         if(message.map_revision!==this.model?.revision)this.notice="Map changed elsewhere. Reload before saving.";
         this.drawMap();this.updateLive();
@@ -65,7 +67,7 @@ export class BermudaMapView extends HTMLElement {
   async refresh(){
     if(this.refreshing)return;this.refreshing=true;const authGeneration=this.authGeneration;
     try{const data=await this.hass.callWS({type:"bermuda_map/bootstrap"});if(authGeneration!==this.authGeneration||!this.isConnected)return;this.data=data;
-      if(!this.dirty){this.model=clone(data.map);this.live=data.live;this.render();}
+      if(!this.dirty){this.model=clone(data.map);this.acceptLive(data.live);this.render();}
     }catch(error){this.fail(error);}finally{this.refreshing=false;}
   }
   fail(error){this.error=error.message??String(error);this.render();}
@@ -197,7 +199,7 @@ export class BermudaMapView extends HTMLElement {
       shell.append(tools);
       if(this.admin)shell.append(el("p",{class:"draw-hint",text:["wall","room","walkable","excluded"].includes(this.tool)?"Click to add points · Double-click or Enter to finish · Esc to cancel"+(this.tool==="wall"?" · Hold Ctrl for horizontal / vertical / 45°":""):"Drag to pan or move · Wheel / + / − to zoom · Hide controls for a larger map"}));
     }
-    const canvas=el("div",{class:"canvas"});this.svg=svgNode("svg",{tabindex:"0",class:"map-svg"});canvas.append(this.svg);
+    const canvas=el("div",{class:"canvas"});this.calGuide=el("div",{class:"cal-guide",hidden:""});canvas.append(this.calGuide);this.svg=svgNode("svg",{tabindex:"0",class:"map-svg"});canvas.append(this.svg);
     this.svg.addEventListener("wheel",event=>{event.preventDefault();this.zoom(event.deltaY>0?1.1:.9,worldPoint(this.svg,event));},{passive:false});
     this.svg.addEventListener("dblclick",event=>this.doubleClick(event));
     this.svg.addEventListener("pointerdown",event=>this.pointerDown(event));
@@ -220,7 +222,7 @@ export class BermudaMapView extends HTMLElement {
       }).catch(error=>{this.error=error.message;}).finally(()=>this.loadingImages.delete(bg.asset_id));
     }
     draw(this.svg,this.model,this.floor,this.live,{image:bg?this.images.get(bg.asset_id):null,view:this.view,draft:this.draft,selected:this.selected});
-    this.drawWallPreview();
+    this.drawWallPreview();this.updateCalibration();
   }
   point(event){const p=worldPoint(this.svg,event);return p.map((v,i)=>Math.max(0,Math.min(i?this.floor.height:this.floor.width,this.snap?Math.round(v*4)/4:v)));}
   wallPoint(event){return wallEndpoint(this.point(event),this.draft.at(-1),event.ctrlKey,this.floor);}
@@ -302,7 +304,11 @@ export class BermudaMapView extends HTMLElement {
       }
     }else if(this.tool==="calibrate"){
       if(this.dirty)throw new Error("Save the map before capturing calibration points");
-      await command(this.hass,"calibration/capture",{x:p[0],y:p[1],duration:12});this.notice="Capturing for 12 seconds. Keep the beacon at this point.";this.render();
+      const session=this.live?.calibration;
+      if(!session)throw new Error("Select a beacon and Start guided calibration first");
+      if(session.floor_id!==this.floor.id)throw new Error("Switch to the calibration beacon’s floor first");
+      if(session.capturing||this.calSending)return;
+      this.calPoint={x:p[0],y:p[1],floor_id:this.floor.id};this.updateCalibration();
     }else if(this.tool==="select"){this.selected=d.hit;this.render();}
   }
   selectedObject(){
@@ -371,13 +377,13 @@ export class BermudaMapView extends HTMLElement {
     targets.append(el("p",{class:"hint",text:"Assign a known floor. Automatic floors become available after the separate floor-loss fit. It returns unknown unless there is sufficient comparative receiver coverage."}));aside.append(targets);
     const cal=el("details",{},[el("summary",{text:"Guided calibration"})]);
     cal.append(select([["","Select calibration beacon"],...this.model.targets.filter(t=>t.floor_id===this.floor.id).map(t=>[t.id,t.name])],this.calTarget??"",v=>{this.calTarget=v;}),
-      el("p",{class:"hint",text:"Save first. Start, then click at least five different known positions in Calibration point mode. Wait 12 seconds at each point. Fit holds out entire points and only permits applying an improvement."}),
+      el("p",{class:"hint",text:"Save first. Select your beacon and Start. Mark a spot, move there, then press Start recording. Hold still until the point is confirmed. Repeat at least 5 spots, then Fit and Apply if validation improves."}),
       el("div",{class:"row"},[button("Start",()=>this.perform(async()=>{
-        if(this.dirty)throw new Error("Save changes before calibration");await command(this.hass,"calibration/start",{target_id:this.calTarget});this.setTool("calibrate");
+        if(this.dirty)throw new Error("Save changes before calibration");const session=await command(this.hass,"calibration/start",{target_id:this.calTarget});this.calPoint=null;this.acceptLive({...this.live,calibration:session});this.notice="";this.setTool("calibrate");
       })),button("Fit",()=>this.perform(async()=>{this.notice="Fitting constrained model…";this.render();await command(this.hass,"calibration/fit");this.notice="Fit complete; see held-out errors below.";this.render();})),
       button("Fit floor loss",()=>this.perform(async()=>{await command(this.hass,"calibration/floor_fit");this.notice="Floor-loss fit complete. Apply only if validation improved.";this.render();})),
-      button("Apply",()=>this.perform(async()=>{await command(this.hass,"calibration/apply");this.dirty=false;await this.refresh();})),
-      button("Cancel",()=>this.perform(()=>command(this.hass,"calibration/cancel"))),
+      button("Apply",()=>this.perform(async()=>{await command(this.hass,"calibration/apply");this.dirty=false;this.notice="Calibration applied successfully.";await this.refresh();})),
+      button("Cancel",()=>this.perform(async()=>{await command(this.hass,"calibration/cancel");this.acceptLive({...this.live,calibration:null});this.updateCalibration();})),
       button("Revert calibration",()=>this.perform(async()=>{await command(this.hass,"calibration/revert");await this.refresh();}))]));
     this.calStatus=el("pre",{class:"hint"});cal.append(this.calStatus);aside.append(cal);
     const opts=el("details",{},[el("summary",{text:"Solver & privacy"})]);
@@ -440,8 +446,40 @@ export class BermudaMapView extends HTMLElement {
       else {const key=this.selected.kind==="wall"?"walls":"rooms";this.floor[key]=this.floor[key].filter(s=>s!==item);}this.selected=null;
     })));aside.append(box);
   }
+  async startRecording(){
+    const p=this.calPoint;if(!p||this.calSending||this.live?.calibration?.capturing)return;
+    if(this.dirty)throw new Error("Save the map before recording calibration");
+    this.calSending=true;this.updateCalibration();
+    try{
+      const session=await command(this.hass,"calibration/capture",{x:p.x,y:p.y,duration:12});
+      this.calPoint=null;this.acceptLive({...this.live,calibration:session});
+    }finally{this.calSending=false;this.updateCalibration();}
+  }
+  updateCalibration(){
+    if(!this.model||!this.svg)return;
+    const session=this.admin?this.live?.calibration:null;
+    const progress=calibrationProgress(session,this.calPoint,this.calibrationReceived);
+    drawCalibration(this.svg,progress,this.floor.id);
+    if(this.calGuide){
+      this.calGuide.hidden=!progress;
+      if(progress){
+        const target=this.model.targets.find(t=>t.id===session.target_id);
+        let text=`Calibration · ${target?.name??"Beacon"} · ${session.points}/5 points minimum. `;
+        text+=session.floor_id!==this.floor.id?"Switch to the beacon’s floor to see the marked spot. ":"";
+        text+=progress.message;
+        if(!this.calGuideText){this.calGuideText=el("div",{role:"status","aria-live":"polite"});}
+        if(this.calGuideText.textContent!==text)this.calGuideText.textContent=text;
+        this.calGuide.replaceChildren(this.calGuideText);
+        if(progress.phase==="ready")this.calGuide.append(button(this.calSending?"Starting…":"Start recording (12s)",()=>this.perform(()=>this.startRecording()),{disabled:this.calSending}));
+        if(progress.phase==="retry"&&progress.point)this.calGuide.append(button("Retry this spot",()=>{this.calPoint={...progress.point};this.updateCalibration();}));
+      }
+    }
+    if(session?.capturing&&this.isConnected&&!this.calTimer)this.calTimer=setInterval(()=>this.updateCalibration(),100);
+    else if(!session?.capturing){clearInterval(this.calTimer);this.calTimer=null;}
+  }
   updateLive(){
     if(!this.model)return;
+    this.updateCalibration();
     if(this.liveStatus)this.liveStatus.textContent=`Bermuda: ${this.live?.source_ok?"connected":"unavailable"} · ${this.live?.readings?.length??0} fresh readings · ${this.dirty?"unsaved edits":"saved"}`;
     if(this.targetStatus){this.targetStatus.replaceChildren();for(const target of this.model.targets){
       const p=this.live?.positions?.[target.id];this.targetStatus.append(el("div",{class:"item"},[

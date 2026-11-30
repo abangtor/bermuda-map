@@ -14,7 +14,7 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await page.route('http://bermuda-map.test/**', async route => {
       const filename=new URL(route.request().url()).pathname.slice(1);
       if(filename==='harness')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><body style="margin:0"><div id="ha-header" style="height:56px">Synthetic HA header</div><div id="ha-panel" style="display:block;padding:8px 0;box-sizing:border-box"></div></body></html>'});
-      if(!/^[a-z]+\.js$/.test(filename))return route.abort();
+      if(!/^[a-z-]+\.js$/.test(filename))return route.abort();
       return route.fulfill({contentType:'text/javascript',body:await fs.readFile(path.join(frontend,filename),'utf8')});
     });
     await page.goto('http://bermuda-map.test/harness');
@@ -73,6 +73,60 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
       p.model=structuredClone(p.data.map);p.data.discovered.scanners.pop();
       p.undoStack=[];p.redoStack=[];p.dirty=false;p.selected=null;p.render();
     });
+    // Calibration: choose first, move, explicitly start, hold, and await server confirmation.
+    await panel.evaluate(p=>{
+      window.captureCalls=[];window.originalCallWS=p.hass.callWS;
+      p.hass.callWS=async message=>{
+        if(message.action==='calibration/capture'){
+          window.captureCalls.push(message.data);
+          if(window.failCapture)throw new Error('Synthetic capture refused');
+          return {target_id:'beacon-a',floor_id:'ground',points:0,capturing:true,
+            capture:{...message.data,floor_id:'ground',remaining:12}};
+        }
+        return window.originalCallWS(message);
+      };
+      p.acceptLive({...p.live,calibration:{target_id:'beacon-a',floor_id:'ground',points:0,capturing:false}});
+      p.setTool('calibrate');
+    });
+    await clickWorld(3,3);
+    assert.equal(await page.evaluate(()=>window.captureCalls.length),0);
+    assert.ok((await panel.locator('.cal-guide').innerText()).includes('Move to the marked spot'));
+    assert.equal(await panel.locator('[data-calibration-marker="ready"]').count(),1);
+    await panel.getByRole('button',{name:'Start recording (12s)',exact:true}).click();
+    assert.deepEqual(await page.evaluate(()=>window.captureCalls),[{x:3,y:3,duration:12}]);
+    assert.equal(await panel.locator('[data-calibration-marker="capturing"] text').textContent(),'12s');
+    await clickWorld(6,6);assert.equal(await page.evaluate(()=>window.captureCalls.length),1);
+    await panel.evaluate(p=>{p.calibrationReceived=performance.now()-6000;p.updateCalibration();});
+    const arc=await panel.locator('[data-calibration-ring]').getAttribute('stroke-dasharray');
+    assert.ok(Number(arc.split(' ')[0])<=50&&Number(arc.split(' ')[0])>40);
+    await panel.evaluate(p=>{p.calibrationReceived=performance.now()-13000;p.updateCalibration();});
+    assert.ok((await panel.locator('.cal-guide').innerText()).includes('waiting for Home Assistant'));
+    assert.ok(!(await panel.locator('.cal-guide').innerText()).includes('You can move now'));
+    await panel.evaluate(p=>{
+      p.acceptLive({...p.live,calibration:{target_id:'beacon-a',floor_id:'ground',points:1,capturing:false,
+        last_capture:'Point recorded',last_point:{x:3,y:3,floor_id:'ground'}}});p.drawMap();p.updateLive();
+    });
+    assert.ok((await panel.locator('.cal-guide').innerText()).includes('You can move now'));
+    assert.equal(await panel.evaluate(p=>p.calTimer),null);
+    // Wrong floor hides the marker, redraws preserve it, and failed attempts offer a retry.
+    await panel.evaluate(p=>{
+      p.live.calibration.last_point.floor_id='upper';p.drawMap();
+    });
+    assert.equal(await panel.locator('[data-calibration-marker]').count(),0);
+    await panel.evaluate(p=>{
+      p.live.calibration.last_point.floor_id='ground';p.live.calibration.last_capture='Not enough new observations from three scanners; try again';p.drawMap();p.updateLive();
+    });
+    assert.ok((await panel.locator('.cal-guide').innerText()).includes('No point saved'));
+    await panel.getByRole('button',{name:'Retry this spot',exact:true}).click();
+    await page.evaluate(()=>{window.failCapture=true;});
+    await panel.getByRole('button',{name:'Start recording (12s)',exact:true}).click();
+    await panel.locator('.error').filter({hasText:'Synthetic capture refused'}).waitFor();
+    assert.equal(await panel.locator('[data-calibration-marker="ready"]').count(),1);
+    await panel.evaluate(p=>{
+      p.hass.callWS=window.originalCallWS;p.error='';p.acceptLive({...p.live,calibration:null});p.render();
+    });
+    assert.equal(await panel.locator('[data-calibration-marker]').count(),0);
+    assert.equal(await panel.locator('.cal-guide').isVisible(),false);
     await panel.getByRole('button',{name:'Wall',exact:true}).click();
     async function clickWorld(x,y,double=false){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
       const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);if(double)await page.mouse.dblclick(point.x,point.y);else await page.mouse.click(point.x,point.y);}
@@ -203,6 +257,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.equal(await card.getByRole('button',{name:'Wall',exact:true}).count(),0);
     assert.equal(await card.evaluate(c=>c.hasAttribute('data-viewport-bound')),false);
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

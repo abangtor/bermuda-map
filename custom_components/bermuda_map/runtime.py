@@ -232,6 +232,19 @@ class Runtime:
             "points": len(s["samples"]),
             "capturing": s.get("capture") is not None,
             "last_capture": s.get("last_capture"),
+            "last_point": s.get("last_point"),
+            "capture": (
+                {
+                    "x": s["capture"]["x"],
+                    "y": s["capture"]["y"],
+                    "floor_id": s["floor_id"],
+                    "duration": s["capture"]["duration"],
+                    "remaining": round(
+                        max(0, s["capture"]["duration"]
+                            - (monotonic_time_coarse() - s["capture"]["started"])), 2
+                    ),
+                } if s.get("capture") else None
+            ),
             "fit": {k: v for k, v in s.get("fit", {}).items() if k != "map"},
         }
 
@@ -374,6 +387,9 @@ class Runtime:
                 session["last_capture"] = (
                     "Not enough new observations from three scanners; try again"
                 )
+            session["last_point"] = {
+                "x": capture["x"], "y": capture["y"], "floor_id": session["floor_id"]
+            }
             session["capture"] = None
 
     async def calibration_command(self, action, data):
@@ -415,6 +431,7 @@ class Runtime:
                 floor = next(
                     f for f in self.model["floors"] if f["id"] == s["floor_id"]
                 )
+                s.pop("fit", None)  # New measurements invalidate the previous fit.
                 s["capture"] = {
                     "x": number(data["x"], 0, floor["width"]),
                     "y": number(data["y"], 0, floor["height"]),
