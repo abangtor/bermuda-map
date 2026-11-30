@@ -68,7 +68,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.data[f"{DOMAIN}_registered"] = True
         frontend.add_extra_js_url(hass, f"{STATIC_URL}/card.js")
         card_registered = True
-        async_update_panel(hass, runtime.model["options"]["show_sidebar"])
+        async_update_panel(
+            hass,
+            runtime.model["options"]["show_sidebar"],
+            runtime.model["options"]["allow_viewers"],
+        )
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except Exception:
         await runtime.close()

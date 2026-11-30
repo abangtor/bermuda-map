@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.7
+# Implementation status — 0.1.0-dev.8
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,15 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Authorized sidebar in dev.8
+
+- Panel registration uses HA's native admin-only gate when Allow viewers is off, hiding
+  Bermuda Map from normal users instead of offering an unauthorized navigation destination.
+- Both sidebar visibility and viewer-access changes update panel registration on save,
+  including integration options/imports. Hidden sidebar still applies to admins as before.
+- Backend map/image/WebSocket authorization is unchanged. Not automatically deployed;
+  live multi-user sidebar acceptance remains unverified.
 
 ## Guided calibration in dev.7
 

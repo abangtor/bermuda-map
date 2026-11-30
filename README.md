@@ -2,11 +2,11 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.7.** The backend and bundled frontend are implemented.
-> Twenty-one focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> **Development build: 0.1.0-dev.8.** The backend and bundled frontend are implemented.
+> Twenty-two focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
-> The dev.7 guided-calibration update has focused local checks but has not been deployed automatically.
+> The dev.8 authorized-sidebar update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
@@ -106,6 +106,8 @@ In **Settings → Devices & services → Bermuda Map → Configure**, use:
 - **Show Bermuda Map in the Home Assistant sidebar (including admins)**: hide/show the HA
   navigation entry for administrators and other authorized users alike. The `/bermuda-map`
   route and bundled dashboard card remain available; this is visibility, not access control.
+- With **Allow viewers** off, only administrators see the HA sidebar entry. Enable it to
+  show the entry to regular signed-in users too. Changing either option updates registration.
 - **Show map controls sidebar by default**: choose whether the map's controls start expanded.
 
 The map toolbar also has **Hide controls / Show controls** for a temporary per-view override.

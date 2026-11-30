@@ -1,4 +1,4 @@
-"""Public HA panel registration; visibility applies to admins and viewers alike."""
+"""HA panel visibility mirrors map viewer authorization."""
 
 from homeassistant.components import frontend
 from homeassistant.core import callback
@@ -7,8 +7,8 @@ from .const import STATIC_URL
 
 
 @callback
-def async_update_panel(hass, show_sidebar):
-    """Keep the direct route/card available when the HA navigation entry is hidden."""
+def async_update_panel(hass, show_sidebar, allow_viewers=False):
+    """Hide private maps from non-admin navigation; keep API authorization separate."""
     frontend.async_register_built_in_panel(
         hass,
         component_name="custom",
@@ -24,7 +24,7 @@ def async_update_panel(hass, show_sidebar):
                 "module_url": f"{STATIC_URL}/panel.js",
             }
         },
-        require_admin=False,
+        require_admin=not allow_viewers,
         update=True,
         show_in_sidebar=bool(show_sidebar),
     )

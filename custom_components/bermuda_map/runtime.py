@@ -337,10 +337,17 @@ class Runtime:
                         )
             if self.closed:
                 raise ValueError("Bermuda Map is unloading; retry after reload")
-            previous_sidebar = self.model["options"].get("show_sidebar", True)
+            previous_panel = (
+                self.model["options"]["show_sidebar"],
+                self.model["options"]["allow_viewers"],
+            )
             model = await self.storage.save(validated, expected)
-            if previous_sidebar != model["options"]["show_sidebar"]:
-                async_update_panel(self.hass, model["options"]["show_sidebar"])
+            panel_options = (
+                model["options"]["show_sidebar"],
+                model["options"]["allow_viewers"],
+            )
+            if previous_panel != panel_options:
+                async_update_panel(self.hass, *panel_options)
             self.generation += 1
             self.stop.set()
             self.positions = {}

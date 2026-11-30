@@ -196,9 +196,11 @@ restricted location data to voice assistants or dashboards unintentionally.
 ## dev.3 editor and coordinate-output contract
 
 `show_sidebar` and `show_editor_sidebar` are validated boolean map/integration options, default
-true. HA options and map settings use the same store. The public frontend panel registration
-sets `show_in_sidebar` explicitly (no admin exception), preserving the direct route and its
-backend authorization policy. The editor's local Show/Hide controls override is view-local.
+true. HA options and map settings use the same store. The frontend panel registration
+sets `show_in_sidebar` explicitly (no admin exception), preserving the direct route for
+authorized users. Since dev.8 it also sets `require_admin = not allow_viewers`, so private
+maps are absent from non-admin navigation. Both options refresh registration on save;
+backend authorization is independent and unchanged. The editor's local Show/Hide controls override is view-local.
 
 The panel is a bounded flex/grid layout; only its toolbar and controls have scrollports.
 The shared renderer's map SVG has its own class so bundled action SVG icons do not inherit
