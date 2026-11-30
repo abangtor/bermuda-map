@@ -21,6 +21,7 @@ from .const import CONF_SOURCE_ENTRY, DOMAIN
 from .models import SourceSnapshot, current_position
 from .panel import async_update_panel
 from .positioning import PositionEngine
+from .receiver_groups import independent_receivers
 from .storage import MapStorage
 
 _LOGGER = logging.getLogger(__name__)
@@ -379,7 +380,8 @@ class Runtime:
                 for sid, vals in capture["readings"].items()
                 if len(vals) >= 2
             }
-            if len(readings) >= 3:
+            receivers = [s for s in self.model["scanners"] if s["id"] in readings]
+            if len(independent_receivers(receivers)) >= 3:
                 session["samples"].append(
                     {
                         "x": capture["x"],
@@ -392,7 +394,7 @@ class Runtime:
                 session["last_capture"] = "Point recorded"
             else:
                 session["last_capture"] = (
-                    "Not enough new observations from three scanners; try again"
+                    "Not enough new observations from three independent scanner locations/groups; try again"
                 )
             session["last_point"] = {
                 "x": capture["x"], "y": capture["y"], "floor_id": session["floor_id"]

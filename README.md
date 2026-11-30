@@ -3,7 +3,7 @@
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
 > **Development build: 0.1.0-dev.12.** The backend and bundled frontend are implemented.
-> Thirty-five focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> Forty-one focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
 > The dev.9 wall-aware tracking update has focused local checks but has not been deployed automatically.
@@ -74,8 +74,8 @@ explicit acceptance even if you previously accepted the warning in your browser.
 3. Select discovered scanners and click their physical positions. Use **Select / move** to
    drag them or enter coordinates/installation height. Place at least three well-spaced scanners.
 4. Draw walls with a live cursor-following segment; hold **Ctrl** to constrain it to horizontal, vertical or 45° (relative to the last point). **Double-click the endpoint**, press **Enter**, or use **Finish shape**. Select a wall to set material/effective loss and
-   add openings. Opening start/end are fractions along the selected segment; movement
-   passability and radio loss are separate.
+   place doors/windows with the dedicated tools. Tap an opening with Select / move to edit
+   width in metres, position, signal loss and movement passability.
 5. Draw rooms/walkable/excluded polygons (double-click or Enter to finish), and optionally link rooms to HA areas.
 6. Check the beacons to track and assign their known floors. **Save changes**.
 7. Inspect live positions and uncertainty. One/two receivers do not produce a fake precise dot.
@@ -127,7 +127,7 @@ Save first. Choose a beacon on a known floor and press **Start**. In **Calibrati
 mode, mark a known spot, move there with the beacon, then press **Start recording (12s)**.
 The marked spot displays a shrinking countdown ring. Hold still until **Point recorded / You can
 move now** appears; reaching zero alone is not confirmation. Repeat at least five different
-positions. If insufficient readings arrive, retry the spot instead of moving on. Each point needs at least two new readings from three placed scanners.
+positions. If insufficient readings arrive, retry the spot instead of moving on. Each point needs at least two new readings from three independent scanner locations/groups.
 Press **Fit**: the constrained fit fixes one receiver as reference and holds out entire points.
 **Apply** is permitted only when held-out RSSI error improves without worsening held-out
 median static position error by more than half a grid cell (the displayed quantization tolerance).
