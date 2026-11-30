@@ -1,6 +1,7 @@
 """Constrained grouped radio calibration with whole-point holdout validation."""
 
 from copy import deepcopy
+from math import hypot, log1p
 from statistics import median
 
 from .positioning import prediction
@@ -18,8 +19,11 @@ def fit(model, samples):
         raise ValueError("One floor per calibration session")
     if len({(s["x"], s["y"]) for s in samples}) < 5:
         raise ValueError("Use five different locations")
-    train = [s for i, s in enumerate(samples) if i % 3 != 0]
-    held = [s for i, s in enumerate(samples) if i % 3 == 0]
+    # Repeated captures at one location must never leak into the other split.
+    locations = list(dict.fromkeys((s["x"], s["y"]) for s in samples))
+    held_locations = set(locations[::3])
+    train = [s for s in samples if (s["x"], s["y"]) not in held_locations]
+    held = [s for s in samples if (s["x"], s["y"]) in held_locations]
     candidate = deepcopy(model)
     floor = next(f for f in candidate["floors"] if f["id"] == floor_id)
     target = next(t for t in candidate["targets"] if t["id"] == target_id)
@@ -28,7 +32,11 @@ def fit(model, samples):
     if len(ids) < 3:
         raise ValueError("Calibration requires readings from three placed scanners")
     anchor = sorted(ids)[0]
-    scanners[anchor]["offset"] = 0.0
+    # Fix the existing anchor offset, not an invented zero: recalibration must
+    # not destroy an already valid receiver correction.
+    initial_offsets = {sid: scanners[sid]["offset"] for sid in ids}
+    if any(len(set(point["readings"]) & ids) < 3 for point in held):
+        raise ValueError("Held-out spots need three scanners also seen at training spots; capture more spots with overlapping coverage")
     groups = sorted({w["material"] for w in floor["walls"]})[:6]
 
     def errors(points, m):
@@ -47,17 +55,28 @@ def fit(model, samples):
             if sid in scanners
         ]
 
+    # Remove large common transmitter bias analytically before local refinement.
+    # The old bounded coordinate walk could exhaust its passes before reaching it.
+    residuals = [
+        r - prediction((p["x"], p["y"]), scanners[sid], floor,
+                       candidate["options"], target["reference_rssi"])
+        for p in train for sid, r in p["readings"].items() if sid in scanners
+    ]
+    target["reference_rssi"] = max(-100, min(-30,
+        target["reference_rssi"] + median(residuals)))
+
     def objective():
         es = errors(train, candidate)
-        return sum(min(e * e, 24 * e) for e in es) / max(1, len(es)) + 0.1 * sum(
-            scanners[s]["offset"] ** 2 for s in ids if s != anchor
+        return sum(min(e * e, 24 * e) for e in es) / max(1, len(es)) + 0.02 * sum(
+            (scanners[s]["offset"] - initial_offsets[s]) ** 2 for s in ids if s != anchor
         )
 
     params = [(target, "reference_rssi", -100, -30)] + [
         (scanners[s], "offset", -20, 20) for s in sorted(ids) if s != anchor
     ]
-    for step in (4, 2, 1, 0.5):
-        for _ in range(3):
+    for step in (4, 2, 1, 0.5, 0.25):
+        for _ in range(12):
+            previous_cost = objective()
             for obj, key, lo, hi in params:
                 original = obj[key]
                 best = objective()
@@ -84,6 +103,8 @@ def fit(model, samples):
                         choice = value
                 for wall, value in zip(walls, originals):
                     wall["loss"] = value if choice is None else choice
+            if previous_cost - objective() < 1e-6:
+                break
     before = errors(held, model)
     after = errors(held, candidate)
     if not before or not after:
@@ -97,41 +118,60 @@ def fit(model, samples):
             ),
         }
 
-    # Also compare reconstructed held-out position error using a small grid.
-    from math import hypot
-    from threading import Event
-
-    from .models import Observation, SourceSnapshot
+    # Validate static radio reconstruction on the SAME known floor/grid for
+    # every held-out point. Live tracking intentionally withholds coordinates on
+    # ambiguous signals; that policy must not make all calibration unverifiable.
     from .positioning import PositionEngine
 
+    engine = PositionEngine()
+    grid = engine.grid(floor, model["options"]["resolution"],
+                       model["options"].get("outside_margin", 0))
+    if not grid:
+        raise ValueError("No walkable calibration grid; check floor bounds and excluded areas")
+
     def position_errors(m):
+        f = next(f for f in m["floors"] if f["id"] == floor_id)
+        t = next(t for t in m["targets"] if t["id"] == target_id)
+        ss = {s["id"]: s for s in m["scanners"] if s["id"] in ids}
+        predicted = {sid: [prediction(q, scanner, f, m["options"], t["reference_rssi"])
+                           for q in grid] for sid, scanner in ss.items()}
+        noise = max(1, m["options"]["noise"])
         errs = []
-        for p in held:
-            observations = tuple(
-                Observation(target_id, sid, sid, r, 100, 0)
-                for sid, r in p["readings"].items()
-            )
-            result = (
-                PositionEngine()
-                .solve(m, SourceSnapshot(observations, len(scanners), 1), 100, Event())
-                .get(target_id)
-            )
-            if result and result["x"] is not None:
-                errs.append(hypot(result["x"] - p["x"], result["y"] - p["y"]))
+        for point in held:
+            readings = [(sid, r) for sid, r in point["readings"].items() if sid in ss]
+            # Robust RF-only estimate, without movement priors or true-position
+            # tie breaking. Never omit a difficult held-out spot from the score.
+            def cost(i):
+                return sum(log1p(((r-predicted[sid][i])/noise)**2 / 4)
+                           for sid, r in readings)
+            q = grid[min(range(len(grid)), key=cost)]
+            errs.append(hypot(q[0]-point["x"], q[1]-point["y"]))
         return errs
 
     before_pos = position_errors(model)
     after_pos = position_errors(candidate)
-    improved = (
-        median(after) < median(before)
-        and bool(after_pos)
-        and bool(before_pos)
-        and median(after_pos) <= median(before_pos)
-    )
+    # Allow only grid quantization, not arbitrary degradation in metre accuracy.
+    tolerance = model["options"]["resolution"] / 2
+    rssi_gain = median(before) - median(after)
+    position_gain = median(before_pos) - median(after_pos)
+    if rssi_gain < 0.1:
+        reason = ("No meaningful held-out signal improvement (less than 0.1 dB). "
+                  "The current model may already fit, or the captures are noisy. "
+                  "Add well-separated spots on both sides of walls; keep beacon height and orientation consistent.")
+    elif position_gain < -tolerance:
+        reason = ("Signal fit improved but held-out positions got worse beyond half a grid cell. "
+                  "Check map scale, scanner locations/heights and wall losses; add spots in different rooms.")
+    else:
+        reason = ("Held-out signal error improved and static position error did not worsen "
+                  "beyond half a grid cell. Review the errors, then Apply.")
+    improved = rssi_gain >= 0.1 and position_gain >= -tolerance
     target["calibrated"] = improved
     return {
         "map": candidate,
         "improved": improved,
+        "reason": reason,
+        "validation": "static_same_floor_radio_grid",
+        "position_tolerance_m": tolerance,
         "reference_scanner": anchor,
         "train_points": len(train),
         "holdout_points": len(held),

@@ -131,6 +131,18 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await panel.locator('.error').filter({hasText:'Synthetic capture refused'}).waitFor();
     assert.equal(await panel.locator('[data-calibration-marker="ready"]').count(),1);
     await panel.evaluate(p=>{
+      p.calPoint=null;
+      p.acceptLive({...p.live,calibration:{target_id:'beacon-a',floor_id:'ground',points:6,capturing:false,
+        fit:{improved:false,reason:'Signal fit improved but positions got worse.',
+          before:{median_rssi_error:8,median_position_error:2},after:{median_rssi_error:3,median_position_error:4}}}});
+      p.render();
+    });
+    assert.ok((await panel.locator('.cal-guide').innerText()).includes('Signal fit improved but positions got worse.'));
+    assert.ok((await panel.locator('.cal-guide').innerText()).includes('8 → 3 dB'));
+    assert.equal(await panel.getByRole('button',{name:'Apply',exact:true,includeHidden:true}).isDisabled(),true);
+    await panel.evaluate(p=>{p.live.calibration.fit.improved=true;p.updateLive();});
+    assert.equal(await panel.getByRole('button',{name:'Apply',exact:true,includeHidden:true}).isEnabled(),true);
+    await panel.evaluate(p=>{
       p.hass.callWS=window.originalCallWS;p.error='';p.acceptLive({...p.live,calibration:null});p.render();
     });
     assert.equal(await panel.locator('[data-calibration-marker]').count(),0);

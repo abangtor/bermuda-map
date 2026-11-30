@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.9
+# Implementation status — 0.1.0-dev.10
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,20 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Calibration fixes in dev.10
+
+- Static same-floor RF grid validation replaces the live tracker acceptance gate, which
+  could withhold all ambiguous estimates and make an otherwise useful fit impossible to validate.
+- Preserve existing reference receiver offset; analytically initialize common reference RSSI,
+  refine to convergence with bounded passes, and regularize receiver changes around current values.
+- Repeated coordinates stay in one train/holdout split. Held-out spots require three training-seen
+  receivers; static validation scores every spot and never discards hard cases.
+- Require >=0.1 dB median held-out signal improvement and no median static position regression
+  beyond half a grid cell. Rejected fits remain blocked; this is not an unconditional Apply override.
+- Human-readable reasons and before/after metrics in the guide; Apply disabled for rejected fits.
+- Five focused calibration regressions added (35 checks total); synthetic browser regression
+  covers fit reasons/metrics and live Apply gating. Not deployed or verified with actual captures.
 
 ## Wall-aware tracking in dev.9
 

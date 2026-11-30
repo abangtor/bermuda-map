@@ -463,7 +463,7 @@ class Runtime:
                 s["fit"] = fitted
             elif action == "apply":
                 if not s.get("fit", {}).get("improved"):
-                    raise ValueError("Fit did not improve held-out errors")
+                    raise ValueError(s.get("fit", {}).get("reason", "Fit validation did not improve; review the before/after errors and capture more well-separated spots"))
                 before = deepcopy(self.model)
                 await self.save(s["fit"]["map"], s["revision"])
                 self.last_calibration_map = before

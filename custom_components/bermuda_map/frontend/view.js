@@ -377,12 +377,12 @@ export class BermudaMapView extends HTMLElement {
     targets.append(el("p",{class:"hint",text:"Assign a known floor. Automatic floors become available after the separate floor-loss fit. It returns unknown unless there is sufficient comparative receiver coverage."}));aside.append(targets);
     const cal=el("details",{},[el("summary",{text:"Guided calibration"})]);
     cal.append(select([["","Select calibration beacon"],...this.model.targets.filter(t=>t.floor_id===this.floor.id).map(t=>[t.id,t.name])],this.calTarget??"",v=>{this.calTarget=v;}),
-      el("p",{class:"hint",text:"Save first. Select your beacon and Start. Mark a spot, move there, then press Start recording. Hold still until the point is confirmed. Repeat at least 5 spots, then Fit and Apply if validation improves."}),
+      el("p",{class:"hint",text:"Save first. Select your beacon and Start. Mark a spot, move there, then press Start recording. Hold still until the point is confirmed. Repeat at least 5 spots (8–12 across rooms is better), keeping beacon height and orientation consistent. Then Fit and review the errors before Apply."}),
       el("div",{class:"row"},[button("Start",()=>this.perform(async()=>{
         if(this.dirty)throw new Error("Save changes before calibration");const session=await command(this.hass,"calibration/start",{target_id:this.calTarget});this.calPoint=null;this.acceptLive({...this.live,calibration:session});this.notice="";this.setTool("calibrate");
-      })),button("Fit",()=>this.perform(async()=>{this.notice="Fitting constrained model…";this.render();await command(this.hass,"calibration/fit");this.notice="Fit complete; see held-out errors below.";this.render();})),
+      })),button("Fit",()=>this.perform(async()=>{this.notice="Fitting constrained model…";this.render();const session=await command(this.hass,"calibration/fit");this.calPoint=null;this.acceptLive({...this.live,calibration:session});this.notice="Fit complete; see held-out errors below.";this.render();})),
       button("Fit floor loss",()=>this.perform(async()=>{await command(this.hass,"calibration/floor_fit");this.notice="Floor-loss fit complete. Apply only if validation improved.";this.render();})),
-      button("Apply",()=>this.perform(async()=>{await command(this.hass,"calibration/apply");this.dirty=false;this.notice="Calibration applied successfully.";await this.refresh();})),
+      this.calApply=button("Apply",()=>this.perform(async()=>{await command(this.hass,"calibration/apply");this.dirty=false;this.notice="Calibration applied successfully.";await this.refresh();})),
       button("Cancel",()=>this.perform(async()=>{await command(this.hass,"calibration/cancel");this.acceptLive({...this.live,calibration:null});this.updateCalibration();})),
       button("Revert calibration",()=>this.perform(async()=>{await command(this.hass,"calibration/revert");await this.refresh();}))]));
     this.calStatus=el("pre",{class:"hint"});cal.append(this.calStatus);aside.append(cal);
@@ -487,6 +487,7 @@ export class BermudaMapView extends HTMLElement {
         el("strong",{text:target.name}),el("div",{class:"quality",text:`${p?.status??"no_data"}${p?.outside_map?" (outside map)":""} · ${p?.area??"unknown area"} · ${p?.contributors??0} receivers · ${p?.age??"—"} s old`}),
         el("div",{class:"quality",text:`Uncertainty: ${p?.uncertainty??"—"} m · RSSI residual: ${p?.residual_rms??"—"} dB`}),
         el("div",{class:"quality",text:p?.tracking_state?`Motion: ${p.tracking_state} · ${p.walls_used??0} walls · max signal loss ${p.wall_loss_max??0} dB${p.recovery_updates?` · jump evidence ${p.recovery_updates}/${this.model.options.reacquire_updates??3}`:""}`:""})]));}}
+    if(this.calApply)this.calApply.disabled=!this.live?.calibration?.fit?.improved||!!this.live?.calibration?.capturing;
     if(this.calStatus)this.calStatus.textContent=JSON.stringify(this.live?.calibration??{hint:"No active session. Revert is available until integration reload."},null,2);
     if(this.matrix){
       const table=el("table");table.append(el("tr",{},[el("th",{text:"Beacon / scanner"}),el("th",{text:"dBm"}),el("th",{text:"Age"}),el("th",{text:"Wall loss"}),el("th",{text:"Model residual"})]));

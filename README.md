@@ -2,8 +2,8 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.9.** The backend and bundled frontend are implemented.
-> Thirty focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> **Development build: 0.1.0-dev.10.** The backend and bundled frontend are implemented.
+> Thirty-five focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
 > The dev.9 wall-aware tracking update has focused local checks but has not been deployed automatically.
@@ -128,7 +128,12 @@ move now** appears; reaching zero alone is not confirmation. Repeat at least fiv
 positions. If insufficient readings arrive, retry the spot instead of moving on. Each point needs at least two new readings from three placed scanners.
 Press **Fit**: the constrained fit fixes one receiver as reference and holds out entire points.
 **Apply** is permitted only when held-out RSSI error improves without worsening held-out
-median position error. Calibration never silently applies itself.
+median static position error by more than half a grid cell (the displayed quantization tolerance).
+The static check uses every held-out point on the known floor, without live tracking's ambiguity
+withholding or movement priors. Existing reference-scanner corrections are preserved. The panel
+shows before/after errors and the reason if rejected; Apply is disabled until validation passes.
+Five points is the minimum; 8–12 well-separated spots across rooms and both sides of walls are
+more useful. Keep beacon orientation/height consistent. Calibration never silently applies itself.
 
 After ordinary calibration, start a fresh session with cross-floor receiver coverage and
 use **Fit floor loss**. Automatic floors only become available with a calibrated floor model;
