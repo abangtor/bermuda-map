@@ -1,0 +1,18 @@
+{
+  "domain": "bermuda_map",
+  "name": "Bermuda Map",
+  "codeowners": [
+    "@abangtor"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bermuda"
+  ],
+  "documentation": "https://github.com/abangtor/bermuda-map",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/abangtor/bermuda-map/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0-dev.0"
+}

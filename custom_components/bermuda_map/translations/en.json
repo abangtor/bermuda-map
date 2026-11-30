@@ -1,0 +1,18 @@
+{
+  "title": "Bermuda Map",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Bermuda Map",
+        "description": "Select the Bermuda integration supplying observations. This development foundation does not yet include the map or position engine. No diagnostic sensors need to be enabled.",
+        "data": {
+          "bermuda_entry_id": "Bermuda integration"
+        }
+      }
+    },
+    "abort": {
+      "bermuda_required": "Install and configure Bermuda first.",
+      "single_instance_allowed": "Bermuda Map is already configured."
+    }
+  }
+}

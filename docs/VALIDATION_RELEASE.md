@@ -1,0 +1,48 @@
+# Lean validation and release
+
+## Minimum, not zero, testing
+
+No coverage goal, test farm, broad compatibility matrix, or long real-world RF campaign.
+Keep the following release-critical checks:
+
+1. **Fast static/contract check:** `python3 scripts/check.py` (stdlib only). Compile Python,
+   parse JSON, inspect manifest/translation consistency, and run small synthetic adapter tests.
+   When frontend exists, `node --check` every shipped ES module.
+2. **Small deterministic solver check (W3):** open-space known point, wall penalty changes
+   ranking, stale observations ignored, rotating addresses deduplicated, one/two-scanner results
+   remain uncertain, grid/performance cap honored. No accuracy threshold on real RF data.
+3. **One short authorized HA smoke session (W6):** fresh install/configure, upload/scale/place
+   scanner, draw wall/door, receive beacon and entities with distance sensors disabled,
+   capture calibration and cancel/apply, save/reload, Bermuda reload, own unload/reload,
+   non-admin denial on writes and disallowed reads, mobile pointer edit, bundled card render.
+   Check logs once. Do not change the owner's installed integrations without authorization.
+4. **Packaging gate:** current Home Assistant Hassfest + Marketplace/HACS validation;
+   inspect final ZIP contains frontend and branding. No production release if these fail.
+
+Foundation checks do not import HA and do not prove config-flow, manifest dependency ordering,
+frontend, or runtime lifecycle compatibility. Mark these unverified until the smoke pass.
+
+## Release process
+
+- Target `0.1.0` after W1–W6 acceptance, not a misleading production release of the scaffold.
+- Verify current distribution requirements before release; terminology/catalog policies may change.
+- One domain directory only; manifest codeowner, version, docs/issues, config flow, calculated IoT class.
+- `hacs.json` at repo root; integration zip contents at root for `zip_release: true`.
+- Release asset `bermuda_map.zip` contains the **contents** of custom_components/bermuda_map.
+- Bundle panel and card assets, translations, local brand icon. No npm/build/server required by users.
+- Git tag and manifest version must match; package script rejects mismatch when passed a version.
+- Custom-repository support first. Default-catalog acceptance is external review, NOT guaranteed
+  by creating this repository or passing local checks. Do not claim catalog listing before approved.
+- Publish installation/upgrade/removal instructions and known accuracy/privacy limitations.
+- Prepare a release candidate ZIP; create a GitHub release only when separately authorized.
+- No update code/config on the owner's live HA as part of repository preparation.
+
+## Source references consulted during preparation
+
+- https://github.com/agittins/bermuda/tree/v0.8.7/custom_components/bermuda
+- https://developers.home-assistant.io/docs/creating_integration_manifest/
+- https://www.hacs.xyz/docs/publish/integration/
+- https://www.hacs.xyz/docs/publish/start/
+
+Bermuda runtime access is private/implementation-level. The normalized contract and minor-version
+gate limit coupling; they cannot guarantee future compatibility.
