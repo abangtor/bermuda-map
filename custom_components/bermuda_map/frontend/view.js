@@ -15,7 +15,7 @@ export class BermudaMapView extends HTMLElement {
   set hass(value){
     const changed=this._hass?.user?.id!==value?.user?.id;
     this._hass=value;
-    if(changed&&this.data){this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.clearImages();this.render();}
+    if(changed){this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.clearImages();this.render();}
     if(this.isConnected&&!this.data&&!this.connecting)this.connect();
   }
   get hass(){return this._hass;}
@@ -46,8 +46,8 @@ export class BermudaMapView extends HTMLElement {
     finally{this.connecting=false;if(authGeneration!==this.authGeneration&&this.isConnected&&!this.data)this.retry=setTimeout(()=>this.connect(),0);}
   }
   async refresh(){
-    if(this.refreshing)return;this.refreshing=true;
-    try{const data=await this.hass.callWS({type:"bermuda_map/bootstrap"});this.data=data;
+    if(this.refreshing)return;this.refreshing=true;const authGeneration=this.authGeneration;
+    try{const data=await this.hass.callWS({type:"bermuda_map/bootstrap"});if(authGeneration!==this.authGeneration||!this.isConnected)return;this.data=data;
       if(!this.dirty){this.model=clone(data.map);this.live=data.live;this.render();}
     }catch(error){this.fail(error);}finally{this.refreshing=false;}
   }
@@ -71,7 +71,9 @@ export class BermudaMapView extends HTMLElement {
   }
   async confirm(label){return (await this.ask(`${label} Type YES to confirm.`))==="YES";}
   async save(){
+    const authGeneration=this.authGeneration;
     const map=await command(this.hass,"save",{map:this.model,expected_revision:this.model.revision});
+    if(authGeneration!==this.authGeneration||!this.isConnected)return;
     this.model=map;this.data.map=clone(map);this.dirty=false;this.notice="Saved";this.error="";this.render();await this.refresh();
   }
   resetView(){this.view=null;this.drawMap();}
@@ -131,8 +133,8 @@ export class BermudaMapView extends HTMLElement {
     if(!this.svg||!this.floor)return;
     const bg=this.floor.background;
     if(bg&&!this.images.has(bg.asset_id)&&!this.loadingImages.has(bg.asset_id)){
-      this.loadingImages.add(bg.asset_id);imageBlob(this.hass,bg.asset_id).then(url=>{
-        if(!this.isConnected){URL.revokeObjectURL(url);return;}this.images.set(bg.asset_id,url);this.drawMap();
+      this.loadingImages.add(bg.asset_id);const authGeneration=this.authGeneration;imageBlob(this.hass,bg.asset_id).then(url=>{
+        if(!this.isConnected||authGeneration!==this.authGeneration){URL.revokeObjectURL(url);return;}this.images.set(bg.asset_id,url);this.drawMap();
       }).catch(error=>{this.error=error.message;}).finally(()=>this.loadingImages.delete(bg.asset_id));
     }
     draw(this.svg,this.model,this.floor,this.live,{image:bg?this.images.get(bg.asset_id):null,view:this.view,draft:this.draft,selected:this.selected});
