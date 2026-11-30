@@ -52,9 +52,39 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await panel.getByRole('button',{name:'Wall',exact:true}).click();
     async function clickWorld(x,y,double=false){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
       const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);if(double)await page.mouse.dblclick(point.x,point.y);else await page.mouse.click(point.x,point.y);}
-    await clickWorld(2,2);await clickWorld(7,2,true);
+    await clickWorld(2,2);
+    async function moveWorld(x,y){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
+      const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);await page.mouse.move(point.x,point.y);}
+    async function previewPoint(){return panel.locator('[data-wall-preview] line').evaluate(line=>[Number(line.getAttribute('x2')),Number(line.getAttribute('y2'))]);}
+    await moveWorld(7,2.75);
+    assert.deepEqual(await previewPoint(),[7,2.75]);
+    assert.equal(await panel.evaluate(p=>p.draft.length),1); // hover never commits
+    await page.keyboard.down('Control');
+    assert.deepEqual(await previewPoint(),[7,2]); // key change without mouse motion
+    await moveWorld(2.75,6);assert.deepEqual(await previewPoint(),[2,6]);
+    await moveWorld(5,4.5);assert.deepEqual(await previewPoint(),[4.75,4.75]);
+    // Grid-off and floor-edge clipping must preserve exact angles in all octants.
+    const geometry=await page.evaluate(async()=>{
+      const {wallEndpoint}=await import('/drawing.js');const floor={width:10,height:8};
+      return {octants:[[9,5],[9,7],[5,7],[1,7],[1,5],[1,1],[5,1],[9,1]].map(p=>wallEndpoint(p,[5,4],true,floor)),
+        edge:wallEndpoint([10,6],[9,4],true,floor),free:wallEndpoint([3.13,4.27],[2,2],false,floor)};
+    });
+    for(const [x,y] of geometry.octants){const dx=x-5,dy=y-4;assert.ok(dx===0||dy===0||Math.abs(dx)===Math.abs(dy));}
+    assert.deepEqual(geometry.edge,[10,5]);assert.deepEqual(geometry.free,[3.13,4.27]);
+    await page.keyboard.up('Control');
+    await panel.evaluate(p=>p.snap=false);await moveWorld(5.13,4.27);
+    const unsnapped=await previewPoint();assert.ok(Math.abs(unsnapped[0]-5.13)<1e-6);assert.ok(Math.abs(unsnapped[1]-4.27)<1e-6);
+    await panel.evaluate(p=>p.snap=true);await moveWorld(7,2.75);
+    await page.keyboard.down('Control');await clickWorld(7,2.75,true);await page.keyboard.up('Control');
     assert.equal(await panel.evaluate(p=>p.draft.length),0);
     assert.equal(await panel.evaluate(p=>p.floor.walls[0].points.length),2);
+    assert.deepEqual(await panel.evaluate(p=>p.floor.walls[0].points),[[2,2],[7,2]]);
+    assert.equal(await panel.locator('[data-wall-preview]').count(),0);
+    // Cancelling or switching tools removes the transient segment without a saved wall.
+    await clickWorld(3,3);await moveWorld(4,4);assert.equal(await panel.locator('[data-wall-preview]').count(),1);
+    await panel.locator('svg.map-svg').focus();await page.keyboard.press('Escape');
+    assert.equal(await panel.locator('[data-wall-preview]').count(),0);
+    assert.equal(await panel.evaluate(p=>p.floor.walls.length),1);
     assert.ok(await panel.getByRole('button',{name:'Wall',exact:true}).locator('svg.action-icon').count());
     // Separate settings scrollport must never drag the map or the containing page away.
     const mapTop=await panel.locator('svg.map-svg').evaluate(svg=>svg.getBoundingClientRect().top);
@@ -149,6 +179,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.equal(await card.getByRole('button',{name:'Wall',exact:true}).count(),0);
     assert.equal(await card.evaluate(c=>c.hasAttribute('data-viewport-bound')),false);
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

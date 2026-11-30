@@ -1,6 +1,7 @@
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
 import {draw, svgNode, worldPoint, defaultView} from "./renderer.js";
 import {styles} from "./styles.js";
+import {wallEndpoint} from "./drawing.js";
 import {bindPanelViewport} from "./viewport.js";
 import {keepDraft, recoverDraft, forgetDraft} from "./drafts.js";
 import {exportBundle, prepareImport, applyImport, MAX_BUNDLE_BYTES} from "./bundle.js";
@@ -15,6 +16,9 @@ export class BermudaMapView extends HTMLElement {
     this.dirty=false;this.snap=true;this.selected=null;this.view=null;this.error="";this.retry=null;
     this.editGeneration=0;this.saving=false;this.recoveryDraft=null;
     this.controlsOverride=null;this.sidebarState=null;this.finishingDraft=false;this.lastDrawingClick=null;
+    this.wallCursor=null;this.wallControl=false;
+    this.wallKey=event=>{if(event.key==="Control"&&this.wallCursor){this.wallControl=event.type==="keydown";this.drawWallPreview();}};
+    this.wallBlur=()=>{this.wallCursor=null;this.wallControl=false;this.drawWallPreview();};
     this.authGeneration=0;this.beforeUnload=event=>{if(this.dirty){event.preventDefault();event.returnValue="";}};
   }
   set hass(value){
@@ -25,8 +29,8 @@ export class BermudaMapView extends HTMLElement {
     if(this.isConnected&&!this.data&&!this.connecting)this.connect();
   }
   get hass(){return this._hass;}
-  connectedCallback(){this.viewportCleanup?.();if(!this.readOnly)this.viewportCleanup=bindPanelViewport(this);window.addEventListener("beforeunload",this.beforeUnload);if(this.hass&&!this.unsubscribe)this.connect();}
-  disconnectedCallback(){this.viewportCleanup?.();this.viewportCleanup=null;this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);this.teardown();this.clearImages();}
+  connectedCallback(){this.viewportCleanup?.();if(!this.readOnly)this.viewportCleanup=bindPanelViewport(this);window.addEventListener("beforeunload",this.beforeUnload);window.addEventListener("keydown",this.wallKey);window.addEventListener("keyup",this.wallKey);window.addEventListener("blur",this.wallBlur);if(this.hass&&!this.unsubscribe)this.connect();}
+  disconnectedCallback(){this.viewportCleanup?.();this.viewportCleanup=null;this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);window.removeEventListener("keydown",this.wallKey);window.removeEventListener("keyup",this.wallKey);window.removeEventListener("blur",this.wallBlur);this.wallBlur();this.teardown();this.clearImages();}
   teardown(){this.unsubscribe?.();this.unsubscribe=null;clearTimeout(this.retry);this.retry=null;}
   clearImages(){for(const url of this.images.values())URL.revokeObjectURL(url);this.images.clear();}
   async connect(){
@@ -112,7 +116,7 @@ export class BermudaMapView extends HTMLElement {
     if(v[2]*factor<1||v[2]*factor>1000)return;
     this.view=[p[0]-(p[0]-v[0])*factor,p[1]-(p[1]-v[1])*factor,v[2]*factor,v[3]*factor];this.drawMap();
   }
-  setTool(tool){this.lastDrawingClick=null;this.tool=tool;this.draft=[];this.selected=null;this.render();}
+  setTool(tool){this.wallCursor=null;this.lastDrawingClick=null;this.tool=tool;this.draft=[];this.selected=null;this.render();}
   get controlsVisible(){return !this.readOnly&&(this.controlsOverride??this.model?.options.show_editor_sidebar??true);}
   captureSidebar(){
     if(!this.aside?.isConnected)return this.sidebarState;
@@ -190,7 +194,7 @@ export class BermudaMapView extends HTMLElement {
     if(!this.readOnly){
 
       shell.append(tools);
-      if(this.admin)shell.append(el("p",{class:"draw-hint",text:["wall","room","walkable","excluded"].includes(this.tool)?"Click to add points · Double-click or Enter to finish · Esc to cancel":"Drag to pan or move · Wheel / + / − to zoom · Hide controls for a larger map"}));
+      if(this.admin)shell.append(el("p",{class:"draw-hint",text:["wall","room","walkable","excluded"].includes(this.tool)?"Click to add points · Double-click or Enter to finish · Esc to cancel"+(this.tool==="wall"?" · Hold Ctrl for horizontal / vertical / 45°":""):"Drag to pan or move · Wheel / + / − to zoom · Hide controls for a larger map"}));
     }
     const canvas=el("div",{class:"canvas"});this.svg=svgNode("svg",{tabindex:"0",class:"map-svg"});canvas.append(this.svg);
     this.svg.addEventListener("wheel",event=>{event.preventDefault();this.zoom(event.deltaY>0?1.1:.9,worldPoint(this.svg,event));},{passive:false});
@@ -198,7 +202,8 @@ export class BermudaMapView extends HTMLElement {
     this.svg.addEventListener("pointerdown",event=>this.pointerDown(event));
     this.svg.addEventListener("pointermove",event=>this.pointerMove(event));
     this.svg.addEventListener("pointerup",event=>this.perform(()=>this.pointerUp(event)));
-    this.svg.addEventListener("pointercancel",()=>{this.drag=null;});
+    this.svg.addEventListener("pointerleave",()=>{this.wallCursor=null;this.drawWallPreview();});
+    this.svg.addEventListener("pointercancel",()=>{this.drag=null;this.wallBlur();});
     this.svg.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();this.perform(()=>this.finishDraft());}if(event.key==="Escape"){this.draft=[];this.selected=null;this.render();}});
     const layout=el("div",{class:this.controlsVisible?"layout":"layout controls-hidden"},[canvas]);
     if(this.controlsVisible){this.aside=el("aside",{"aria-label":"Map controls",tabindex:"0"});this.buildAside();layout.append(this.aside);}
@@ -214,8 +219,20 @@ export class BermudaMapView extends HTMLElement {
       }).catch(error=>{this.error=error.message;}).finally(()=>this.loadingImages.delete(bg.asset_id));
     }
     draw(this.svg,this.model,this.floor,this.live,{image:bg?this.images.get(bg.asset_id):null,view:this.view,draft:this.draft,selected:this.selected});
+    this.drawWallPreview();
   }
   point(event){const p=worldPoint(this.svg,event);return p.map((v,i)=>Math.max(0,Math.min(i?this.floor.height:this.floor.width,this.snap?Math.round(v*4)/4:v)));}
+  wallPoint(event){return wallEndpoint(this.point(event),this.draft.at(-1),event.ctrlKey,this.floor);}
+  drawWallPreview(){
+    if(!this.svg)return;
+    this.svg.querySelector("[data-wall-preview]")?.remove();
+    if(!this.admin||this.tool!=="wall"||!this.draft.length||!this.wallCursor||this.finishingDraft)return;
+    const point=this.wallPoint({...this.wallCursor,ctrlKey:this.wallControl}),last=this.draft.at(-1);
+    const preview=svgNode("g",{"data-wall-preview":"","pointer-events":"none","aria-hidden":"true"});
+    preview.append(svgNode("line",{x1:last[0],y1:last[1],x2:point[0],y2:point[1],stroke:"#ffc563","stroke-width":.06,"stroke-dasharray":".12 .08"}),
+      svgNode("circle",{cx:point[0],cy:point[1],r:.09,fill:"none",stroke:"#ffc563","stroke-width":.035}));
+    this.svg.append(preview);
+  }
   hit(event){const node=event.target.closest?.("[data-kind]");return node?{kind:node.dataset.kind,id:node.dataset.id,...(node.dataset.vertex!==undefined?{vertex:Number(node.dataset.vertex)}:{})}:null;}
   pointerDown(event){
     if(event.button!==0)return;
@@ -225,6 +242,9 @@ export class BermudaMapView extends HTMLElement {
     if(this.admin&&this.tool==="select"&&hit){this.selected=hit;this.buildAside();this.drawMap();}
   }
   pointerMove(event){
+    if(this.admin&&this.tool==="wall"){
+      this.wallCursor={clientX:event.clientX,clientY:event.clientY};this.wallControl=event.ctrlKey;this.drawWallPreview();
+    }
     const d=this.drag;if(!d)return;
     if(Math.hypot(event.clientX-d.client[0],event.clientY-d.client[1])<4&&!d.moved)return;
     d.moved=true;const p=worldPoint(this.svg,event);
@@ -249,7 +269,7 @@ export class BermudaMapView extends HTMLElement {
       if(this.snap&&object){if(d.hit.kind==="scanner"){object.x=Math.min(this.floor.width,Math.round(object.x*4)/4);object.y=Math.min(this.floor.height,Math.round(object.y*4)/4);}else object.points=object.points.map(p=>p.map(v=>Math.round(v*4)/4));}
       this.rememberDraft();this.render();}return;}
     if(!this.admin)return;
-    const p=this.point(event);
+    const p=this.tool==="wall"?this.wallPoint(event):this.point(event);
     if(["wall","room","walkable","excluded"].includes(this.tool)){
       // SVG redraws can replace the browser's native click target. Recognize the
       // pointer pair as well, so mouse double-click and touch double-tap are reliable.

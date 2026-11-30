@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.4
+# Implementation status — 0.1.0-dev.5
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,19 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Wall drawing in dev.5
+
+- Live rubber-band preview from the last wall point to the cursor; movement updates only
+  a non-interactive SVG overlay, not the entire map or sidebar.
+- Hold Ctrl to constrain to the nearest 45-degree direction (horizontal/vertical included).
+  Key press/release updates an idle cursor preview immediately. Placement uses the same endpoint
+  calculation; angle constraints take precedence over grid snapping when both cannot be satisfied.
+- Floor-edge clipping preserves the constrained direction. Escape, completion, tool switches,
+  pointer leave/cancel and window blur clear the preview; it never enters saved geometry.
+- Nineteen focused checks and the single synthetic Chromium smoke pass, now including live
+  preview, stationary modifier changes, axis/diagonal snapping, grid-off, boundary and completion.
+- Not deployed automatically. Actual HA-browser acceptance remains open.
 
 ## Installation repair
 

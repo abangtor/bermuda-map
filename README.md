@@ -2,11 +2,11 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.4.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.5.** The backend and bundled frontend are implemented.
 > Nineteen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
-> The dev.4 viewport/off-map update has focused local checks but has not been deployed automatically.
+> The dev.5 wall-drawing update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
@@ -70,7 +70,7 @@ explicit acceptance even if you previously accepted the warning in your browser.
    their true separation in metres. Scaling changes the image transform, not scanner coordinates.
 3. Select discovered scanners and click their physical positions. Use **Select / move** to
    drag them or enter coordinates/installation height. Place at least three well-spaced scanners.
-4. Draw walls and **double-click the endpoint**, press **Enter**, or use **Finish shape**. Select a wall to set material/effective loss and
+4. Draw walls with a live cursor-following segment; hold **Ctrl** to constrain it to horizontal, vertical or 45° (relative to the last point). **Double-click the endpoint**, press **Enter**, or use **Finish shape**. Select a wall to set material/effective loss and
    add openings. Opening start/end are fractions along the selected segment; movement
    passability and radio loss are separate.
 5. Draw rooms/walkable/excluded polygons (double-click or Enter to finish), and optionally link rooms to HA areas.

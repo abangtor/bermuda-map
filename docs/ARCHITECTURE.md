@@ -232,3 +232,12 @@ searchable unless excluded by an exclusion polygon. All candidate cells (inside 
 share the existing per-floor 20,000-cell budget. `outside_map` identifies results outside the
 original frame and is cleared together with stale coordinates. No RF accuracy claim follows
 from synthetic reconstruction, and no-data/poor-geometry cases still do not invent a location.
+
+## dev.5 wall cursor preview
+
+`drawing.js` computes the same endpoint for preview and committed wall points. Ctrl projects the
+cursor onto the nearest 45-degree world-space ray from the last draft vertex; ray-length clipping
+preserves the direction at floor bounds. Angle constraints take priority over the .25m grid.
+`view.js` updates a pointer-transparent SVG overlay on hover and Control key changes, without
+rebuilding map children or sidebar controls on every mouse move. Global modifier/blur listeners
+are attached/detached with the element. Preview state is transient, never persisted or added to undo.
