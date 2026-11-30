@@ -1,6 +1,4 @@
 {
   "name": "Bermuda Map",
-  "homeassistant": "2026.11.0",
-  "zip_release": true,
-  "filename": "bermuda_map.zip"
+  "homeassistant": "2026.11.0"
 }

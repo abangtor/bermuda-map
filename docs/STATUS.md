@@ -14,6 +14,13 @@
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
 
+## Installation repair
+
+The first attempted Marketplace install failed before HA loaded any Python code: it requested
+an unpublished `releases/download/main/bermuda_map.zip` and received HTTP 404. `hacs.json` now
+uses repository-archive downloads, with a focused regression guard. Metadata refresh and the
+real install result must be verified separately; passing Hassfest does not prove installability.
+
 ## Additional hardening in dev.2
 
 - Delivery-time freshness checks include solver queue/execution time and clear expired locations.

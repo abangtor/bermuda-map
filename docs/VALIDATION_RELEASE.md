@@ -27,7 +27,9 @@ frontend, or runtime lifecycle compatibility. Mark these unverified until the sm
 - Target `0.1.0` after W1–W6 acceptance, not a misleading production release of unverified runtime code.
 - Verify current distribution requirements before release; terminology/catalog policies may change.
 - One domain directory only; manifest codeowner, version, docs/issues, config flow, calculated IoT class.
-- `hacs.json` at repo root; integration zip contents at root for `zip_release: true`.
+- `hacs.json` at repo root; development/default-branch installs use the repository archive.
+  Keep `zip_release` and `filename` unset while no release assets exist. Enabling release-ZIP
+  mode requires a separately authorized published release with matching downloadable assets.
 - Release asset `bermuda_map.zip` contains the **contents** of custom_components/bermuda_map.
 - Bundle panel and card assets, translations, local brand icon. No npm/build/server required by users.
 - Git tag and manifest version must match; package script rejects mismatch when passed a version.
@@ -53,3 +55,13 @@ Marketplace/HACS and Hassfest validators passed; see STATUS.md for linked runs.
 
 Bermuda runtime access is private/implementation-level. The normalized contract and minor-version
 gate limit coupling; they cannot guarantee future compatibility.
+
+## Installation regression: unpublished release asset
+
+Observed in the owner's HA Marketplace log: HTTP 404 for
+`https://github.com/abangtor/bermuda-map/releases/download/main/bermuda_map.zip`.
+No `bermuda_map` config entry was created and Marketplace marked the repository uninstalled.
+Cause: `hacs.json` selected `zip_release: true` despite there being no published GitHub releases.
+Fix: normal repository-archive mode (omit `zip_release` and `filename`), refresh metadata, retry
+installation. The fast check now rejects accidental release-only routing for this development branch.
+Package ZIP builds and metadata validators alone did not exercise this actual download path.

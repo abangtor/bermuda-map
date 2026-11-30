@@ -24,3 +24,4 @@ Read docs/IMPLEMENTATION_PLAN.md and docs/ARCHITECTURE.md before coding.
 - Support HA on HTTP LAN URLs: browser-only secure-context APIs such as crypto.randomUUID need an insecure-context-compatible fallback.
 - Position freshness must be rechecked at delivery time, including solver queue/execution delays; never stamp worker completion as a fresh radio observation.
 - Keep server revision separate from undo history and preserve edits made while Save is pending. Draft recovery must remain memory-only and user/config-entry scoped.
+- Never enable HACS release-ZIP mode for branch-only development without actual published matching release assets. Verify the real download path, not just ZIP creation/Hassfest.

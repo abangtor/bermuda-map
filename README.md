@@ -32,7 +32,8 @@ Bermuda's internal API is not public/stable; unsupported source versions fail cl
 
 ## Development installation
 
-The repository is structured for Marketplace/HACS **custom integration** distribution.
+The repository uses normal Marketplace/HACS **repository-archive installation** from `main`.
+It does not require a GitHub release ZIP. The repository is structured for **custom integration** distribution.
 It is not yet an accepted default-catalog listing and has no published product release.
 
 1. In Marketplace/HACS add `https://github.com/abangtor/bermuda-map` as an **Integration**
@@ -44,6 +45,16 @@ It is not yet an accepted default-catalog listing and has no published product r
 
 Installation/restart is an operator action: this repository has not been deployed to the owner's HA.
 A release ZIP is prepared by CI, but no GitHub product release/tag is published yet.
+
+### If an earlier download failed with HTTP 404
+
+The initial metadata incorrectly enabled release-ZIP mode, which made Marketplace request
+`releases/download/main/bermuda_map.zip`. That asset does not exist. The metadata now uses
+normal repository downloads. Refresh this repository's information in Marketplace/HACS,
+then retry downloading `main`. There is no need to remove Bermuda or change any beacon sensors.
+Marketplace warning acceptance is per account; this assistant's connection may need its own
+explicit acceptance even if you previously accepted the warning in your browser.
+
 
 ## First map
 

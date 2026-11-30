@@ -17,6 +17,15 @@ component = root / "custom_components/bermuda_map"
 manifest = json.loads((component / "manifest.json").read_text())
 assert manifest["domain"] == component.name
 assert "bermuda" in manifest["dependencies"]
+hacs = json.loads((root / "hacs.json").read_text())
+assert not hacs.get("zip_release", False), (
+    "Development branch installation must use the repository archive, not an unpublished release asset"
+)
+assert "filename" not in hacs, (
+    "Do not route branch installs to a release-only ZIP filename"
+)
+assert len(list((root / "custom_components").iterdir())) == 1
+
 constants = {}
 exec((component / "const.py").read_text(), constants)
 assert constants["VERSION"] == manifest["version"]
