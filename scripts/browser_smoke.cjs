@@ -11,12 +11,13 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     const page = await browser.newPage({viewport:{width:1280,height:900}});
     page.setDefaultTimeout(10000);
     const errors=[];page.on('pageerror', e=>errors.push(e.message));
-    await page.route('http://bermuda-map.test/**', async route => {
+    const serve = async route => {
       const filename=new URL(route.request().url()).pathname.slice(1);
-      if(filename==='harness')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><body style="margin:0"><div id="ha-header" style="height:56px">Synthetic HA header</div><div id="ha-panel" style="display:block;padding:8px 0;box-sizing:border-box"></div></body></html>'});
+      if(filename==='harness')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0"><div id="ha-header" style="height:56px">Synthetic HA header</div><div id="ha-panel" style="display:block;padding:8px 0;box-sizing:border-box"></div></body></html>'});
       if(!/^[a-z-]+\.js$/.test(filename))return route.abort();
       return route.fulfill({contentType:'text/javascript',body:await fs.readFile(path.join(frontend,filename),'utf8')});
-    });
+    };
+    await page.route('http://bermuda-map.test/**',serve);
     await page.goto('http://bermuda-map.test/harness');
     await page.evaluate(async () => {
       await import('/panel.js');await import('/card.js');
@@ -276,7 +277,75 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     const card=page.locator('bermuda-map-card');await card.getByRole('heading',{name:'Synthetic card'}).waitFor();
     assert.equal(await card.getByRole('button',{name:'Wall',exact:true}).count(),0);
     assert.equal(await card.evaluate(c=>c.hasAttribute('data-viewport-bound')),false);
+    // Actual browser-emulated touch events, not mouse events with a narrow viewport.
+    const touchPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    touchPage.on('pageerror',e=>errors.push(e.message));
+    await touchPage.route('http://bermuda-map.test/**',serve);
+    await touchPage.goto('http://bermuda-map.test/harness');
+    const mobileData=await panel.evaluate(p=>structuredClone(p.data));
+    await touchPage.evaluate(async data=>{
+      await import('/panel.js');data.map.floors[0].background=null;
+      const p=document.createElement('bermuda-map-panel');
+      p.hass={user:{id:'touch-admin'},callWS:async()=>structuredClone(data),connection:{subscribeMessage:async cb=>{cb(structuredClone(data.live));return ()=>{};}}};
+      document.querySelector('#ha-panel').append(p);
+    },mobileData);
+    const mobile=touchPage.locator('bermuda-map-panel');
+    await mobile.getByRole('combobox',{name:'Drawing tool'}).waitFor();
+    await mobile.getByRole('combobox',{name:'Drawing tool'}).selectOption('wall');
+    await mobile.getByRole('button',{name:'Lock 45°',exact:true}).tap();
+    assert.equal(await mobile.getByRole('button',{name:'Lock 45°',exact:true}).getAttribute('aria-pressed'),'true');
+    const mobilePoint=async(x,y)=>mobile.locator('svg.map-svg').evaluate((svg,point)=>{const p=new DOMPoint(...point).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);
+    for(const xy of [[2,2],[4,3]]){const pt=await mobilePoint(...xy);await touchPage.touchscreen.tap(pt.x,pt.y);}
+    const draft=await mobile.evaluate(p=>structuredClone(p.draft));
+    assert.equal(draft.length,2);assert.ok(Math.abs((draft[1][0]-draft[0][0])-(draft[1][1]-draft[0][1]))<1e-6);
+    assert.equal(await mobile.getByRole('button',{name:'Finish shape',exact:true}).isEnabled(),true);
+    const wallCount=await mobile.evaluate(p=>p.floor.walls.length);
+    await mobile.getByRole('button',{name:'Finish shape',exact:true}).tap();
+    assert.equal(await mobile.evaluate(p=>p.floor.walls.length),wallCount+1);
+    const pt=await mobilePoint(3,3);await touchPage.touchscreen.tap(pt.x,pt.y);
+    await mobile.getByRole('button',{name:'Remove last point',exact:true}).tap();
+    assert.equal(await mobile.evaluate(p=>p.draft.length),0);
+    // Pinch/pan while in wall mode must never add points or mutate geometry.
+    const cdp=await touchPage.context().newCDPSession(touchPage);
+    const rect=await mobile.locator('svg.map-svg').boundingBox();
+    const cx=rect.x+rect.width/2,cy=rect.y+rect.height/2;
+    const originalView=await mobile.evaluate(p=>(p.view??p.svg.getAttribute('viewBox').split(' ').map(Number)));
+    const originalGeometry=await mobile.evaluate(p=>JSON.stringify(p.model));
+    const fingers=(distance,dx=0)=>[{id:1,x:cx-distance/2+dx,y:cy},{id:2,x:cx+distance/2+dx,y:cy}];
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:fingers(60)});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:fingers(110,12)});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert.ok(await mobile.evaluate((p,width)=>p.view[2]<width*.8,originalView[2]));
+    assert.equal(await mobile.evaluate(p=>p.draft.length),0);
+    assert.equal(await mobile.evaluate(p=>JSON.stringify(p.model)),originalGeometry);
+    assert.equal(await mobile.evaluate(p=>p.touches.size),0);
+    // Cancellation must not leave a pinch active or generate a phantom endpoint.
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:fingers(60)});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+    assert.equal(await mobile.evaluate(p=>p.pinching),false);
+    assert.equal(await mobile.evaluate(p=>p.touches.size),0);
+    await mobile.getByRole('button',{name:'Fit',exact:true}).tap();
+    await mobile.getByRole('combobox',{name:'Drawing tool'}).selectOption('pan');
+    const beforePan=await mobile.evaluate(p=>p.svg.getAttribute('viewBox'));
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:1,x:cx,y:cy}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{id:1,x:cx+35,y:cy+20}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert.notEqual(await mobile.evaluate(p=>p.svg.getAttribute('viewBox')),beforePan);
+    assert.equal(await mobile.getByRole('button',{name:'Show controls',exact:true}).count(),0);
+    assert.ok(await mobile.getByRole('button',{name:'Hide controls',exact:true}).evaluate(b=>b.getBoundingClientRect().height>=44));
+    assert.ok(await mobile.locator('svg.map-svg').evaluate(s=>s.getBoundingClientRect().height>180));
+    await mobile.locator('aside').evaluate(a=>{a.scrollTop=400;});
+    assert.equal(await touchPage.evaluate(()=>document.scrollingElement.scrollTop),0);
+    assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
+    assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollWidth<=innerWidth+1));
+    await touchPage.screenshot({path:'/tmp/bermuda-map-mobile.png'});
+    await touchPage.setViewportSize({width:844,height:390});
+    await touchPage.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const mapRect=await mobile.locator('svg.map-svg').boundingBox(),asideRect=await mobile.locator('aside').boundingBox();
+    assert.ok(asideRect.x>=mapRect.x+mapRect.width-1,'Landscape controls should sit beside the map');
+    assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
+    await touchPage.close();
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

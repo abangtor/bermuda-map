@@ -17,6 +17,9 @@ export function draw(svg, model, floor, live, config = {}) {
   const view = config.view ?? defaultView(model,floor);
   svg.setAttribute("viewBox", view.join(" ")); svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", `${floor.name} Bluetooth location map. Positions are approximate.`);
+  const touch=window.matchMedia("(pointer: coarse)").matches;
+  const matrix=svg.getScreenCTM();
+  const hitRadius=touch&&matrix?22/Math.max(.01,Math.hypot(matrix.a,matrix.b)):.13;
   const grid = svgNode("pattern", {id: "bm-grid", width: 1, height: 1, patternUnits: "userSpaceOnUse"});
   grid.append(svgNode("path", {d: "M 1 0 L 0 0 0 1", fill: "none", stroke: "#71839c", "stroke-opacity": .18, "stroke-width": .02}));
   const defs = svgNode("defs"); defs.append(grid); svg.append(defs);
@@ -41,6 +44,7 @@ export function draw(svg, model, floor, live, config = {}) {
   }
   for (const wall of floor.walls) {
     const group = svgNode("g", {"data-kind": "wall", "data-id": wall.id});
+    if(touch)group.append(svgNode("polyline",{points:points(wall.points),fill:"none",stroke:"transparent","stroke-width":22,"vector-effect":"non-scaling-stroke","pointer-events":"stroke"}));
     group.append(title(svgNode("polyline", {points: points(wall.points), fill: "none", stroke: config.selected?.id === wall.id ? "#fff" : "#afbbc9",
       "stroke-width": Math.max(.08,wall.thickness), "stroke-linejoin": "round"}), `${wall.material}: ${wall.loss} dB`));
     for (const opening of wall.openings) {
@@ -53,6 +57,7 @@ export function draw(svg, model, floor, live, config = {}) {
   for (const scanner of model.scanners.filter(s => s.floor_id === floor.id)) {
     const fresh = (live?.readings ?? []).some(r => r.scanner_id === scanner.id && r.age < model.options.max_age);
     const g = svgNode("g", {"data-kind":"scanner","data-id":scanner.id});
+    if(touch)g.append(svgNode("circle",{cx:scanner.x,cy:scanner.y,r:hitRadius,fill:"transparent"}));
     g.append(title(svgNode("rect", {x:scanner.x-.14,y:scanner.y-.14,width:.28,height:.28,rx:.04,
       fill:fresh?"#38cdb3":"#7a8796",stroke:config.selected?.id===scanner.id?"white":"#172738","stroke-width":.05}),`${scanner.name}: ${fresh?"receiving":"no fresh selected target"}`));
     g.append(svgNode("text", {x:scanner.x+.2,y:scanner.y+.1,fill:"#8fcecb","font-size":.23},scanner.name));svg.append(g);
@@ -74,7 +79,7 @@ export function draw(svg, model, floor, live, config = {}) {
     const selected=kind==="wall"?floor.walls.find(w=>w.id===id)?.points:kind==="room"?floor.rooms.find(r=>r.id===id)?.points:
       ["walkable","excluded"].includes(kind)?floor[kind][Number(id)]:null;
     selected?.forEach((p,index)=>svg.append(svgNode("circle",{"data-kind":kind,"data-id":id,"data-vertex":index,
-      cx:p[0],cy:p[1],r:.13,fill:"#fff",stroke:"#137c88","stroke-width":.04})));
+      cx:p[0],cy:p[1],r:Math.max(.13,hitRadius),"fill-opacity":touch?.45:1,fill:"#fff",stroke:"#137c88","stroke-width":.04})));
   }
   if (config.draft?.length) {
     svg.append(svgNode("polyline",{points:points(config.draft),fill:"none",stroke:"#ffc563","stroke-width":.06,"stroke-dasharray":".12 .08"}));

@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.10
+# Implementation status — 0.1.0-dev.11
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,21 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Mobile usability in dev.11
+
+- Compact single-row mobile header with labelled icon buttons and highlighted unsaved state;
+  native drawing-tool picker instead of a long offscreen tool strip, 44px controls and 16px
+  form text to avoid iOS focus zoom. Accessible button names retained for screen readers.
+- Portrait map / independently scrollable controls split; landscape places controls beside
+  the map. Hide controls still expands the map; no global HA/body overflow changes.
+- Two-finger pinch zoom and pan in all tools (including viewers/card), with anchor-preserving
+  transforms, pointer capture, cancellation cleanup and no leftover-finger drawing.
+- Explicit Finish / Remove last point / Cancel actions plus touch-accessible 45° wall lock;
+  larger wall/scanner/vertex touch targets and unchanged desktop Ctrl snapping.
+- Existing 35 focused checks and expanded Chromium smoke pass, including browser-emulated
+  real touch events for drawing, pinch/pan/cancel, portrait/landscape and page overflow.
+  Physical phone / Companion App acceptance remains unverified. No deployment performed.
 
 ## Calibration fixes in dev.10
 

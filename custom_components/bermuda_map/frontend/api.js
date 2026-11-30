@@ -37,7 +37,7 @@ export function el(tag, attrs = {}, children = []) {
 }
 export function button(text, action, attrs = {}) {
   const {icon:iconName,...rest}=attrs;
-  const node=el("button",{onclick:action,title:text,...rest});
+  const node=el("button",{onclick:action,title:text,"aria-label":text,...rest});
   const icon=actionIcon(iconName??iconForLabel(text));if(icon)node.append(icon);
   node.append(el("span",{text}));return node;
 }

@@ -2,7 +2,7 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.10.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.11.** The backend and bundled frontend are implemented.
 > Thirty-five focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
@@ -21,6 +21,8 @@
   draggable polygon vertices, undo/redo, coordinate forms and explicit save.
 - Viewport-bounded standalone panel (including auto-height HA wrappers), independently scrolling controls, preserved control scroll position,
   and a Show/Hide controls button on desktop and mobile.
+- Phone-friendly tool picker, larger touch targets, two-finger pinch/pan in any tool,
+  touch 45° wall lock and explicit finish/remove-point/cancel drawing controls.
 - Memory-only navigation draft recovery and portable map/background bundle import/export.
 - Wall-aware sequential probability-grid tracking, passable-door navigation, short trails,
   adaptive RSSI filtering, robust multipath scoring and explicit jump-reacquisition states.
@@ -257,3 +259,16 @@ It intercepts requests in-process and does not start a server or connect to a re
 
 MIT. Independent companion project; not an official Bermuda or Home Assistant product.
 No Bermuda implementation code is vendored here.
+
+## On a phone
+
+- Choose the floor at the top; the sliders icon shows/hides map controls. Gold Save means
+  unsaved changes. Controls scroll separately from the map.
+- Use one finger to pan in **Pan** mode, or to move items in **Select / move**. Use two
+  fingers to pan and pinch-zoom in **any** tool without placing points. **Fit** resets the view.
+- Pick a drawing tool from the dropdown and tap to add points. **Finish shape** completes
+  it; swipe the action strip to reach **Remove last point**, **Cancel drawing**, Undo/Redo
+  and grid snap. For straight/diagonal walls enable **Lock 45°** instead of holding Ctrl.
+- Rotate to landscape for side-by-side controls, or hide controls for the largest map.
+- Save before leaving/reloading. Mobile gestures are browser-emulated tested; behaviour on
+  your physical phone / HA Companion App still needs confirmation.

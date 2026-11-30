@@ -92,3 +92,12 @@ height, a smaller explicitly bounded parent, mobile viewport resizing, reattachm
 card sizing. This remains a synthetic frontend check, not delivery proof in the owner's browser.
 Two small solver checks cover opt-in negative-coordinate reconstruction and expanded-grid caps /
 excluded-region handling. The default zero-margin indoor behaviour is preserved.
+
+## dev.11 mobile regression
+
+The single synthetic Chromium smoke now also opens a 390px touch-enabled mobile context.
+Real CDP touch events exercise wall taps/45° lock/Finish/point removal, two-finger pan and
+pinch while drawing (no geometry mutations), touch cancellation and one-finger pan.
+It checks accessible icon-header actions, >=44px button height, independent scrolling,
+portrait/landscape layout and no document overflow. Existing desktop/card/calibration
+regressions still run. This is not physical-phone, Safari or HA Companion App delivery proof.

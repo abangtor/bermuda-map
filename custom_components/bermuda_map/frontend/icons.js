@@ -30,7 +30,7 @@ export function actionIcon(name){
   const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",paths[name]);svg.append(path);return svg;
 }
 export function iconForLabel(label){
-  return ({"+":"zoomIn","−":"zoomOut",Fit:"fit","Finish shape":"finish",Undo:"undo",Redo:"redo",Reload:"reload",Menu:"menu",
+  return ({"+":"zoomIn","−":"zoomOut",Fit:"fit","Finish shape":"finish","Remove last point":"undo","Cancel drawing":"remove",Undo:"undo",Redo:"redo",Reload:"reload",Menu:"menu",
     "Saved":"save","Saving…":"save","Save changes *":"save","Show controls":"settings","Hide controls":"settings",
     "Export configuration":"download","Export with backgrounds":"download","Delete selected":"remove"})[label];
 }
