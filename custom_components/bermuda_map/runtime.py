@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from .bermuda_adapter import UnsupportedSource, snapshot, validate_source
 from .calibration import fit, fit_floor_model
 from .const import CONF_SOURCE_ENTRY, DOMAIN
-from .models import SourceSnapshot
+from .models import SourceSnapshot, current_position
 from .positioning import PositionEngine
 from .storage import MapStorage
 
@@ -33,6 +33,7 @@ class Runtime:
         self.storage = MapStorage(hass, entry.entry_id)
         self.latest = SourceSnapshot((), 0, 0)
         self.positions = {}
+        self.position_clock = 0.0
         self.source_ok = False
         self.source = None
         self.unsubscribe = None
@@ -119,7 +120,7 @@ class Runtime:
             self.latest = SourceSnapshot((), 0, 0)
             self.positions = {}
             self.repair("The selected Bermuda entry is not loaded")
-            self.publish()
+            self.publish(force_entities=True)
             return
         try:
             validate_source(new)
@@ -134,6 +135,7 @@ class Runtime:
     def source_updated(self):
         if self.closed or self.source is None:
             return
+        previously_ok = self.source_ok
         try:
             targets = frozenset(t["id"] for t in self.model["targets"])
             self.latest = snapshot(
@@ -150,6 +152,8 @@ class Runtime:
             self.source_ok = False
             self.latest = SourceSnapshot((), 0, 0)
             self.repair(str(err))
+        if previously_ok and not self.source_ok:
+            self.publish(force_entities=True)
         self.capture_tick()
         self.request_compute()
 
@@ -183,6 +187,15 @@ class Runtime:
                     targets.append(item)
         return {"scanners": scanners[:128], "targets": targets[:128]}
 
+    def position_for(self, target_id, now=None):
+        now = monotonic_time_coarse() if now is None else now
+        return current_position(
+            self.positions.get(target_id),
+            elapsed=now - self.position_clock,
+            max_age=self.model["options"]["max_age"],
+            source_ok=self.source_ok,
+        )
+
     def live(self):
         now = monotonic_time_coarse()
         return {
@@ -190,7 +203,9 @@ class Runtime:
             "unloaded": self.closed,
             "source_ok": self.source_ok,
             "source_version": self.source_version,
-            "positions": self.positions,
+            "positions": {
+                target: self.position_for(target, now) for target in self.positions
+            },
             "map_revision": self.model["revision"],
             "server_time": dt_util.utcnow().isoformat(),
             "readings": [
@@ -220,7 +235,7 @@ class Runtime:
         }
 
     @callback
-    def publish(self):
+    def publish(self, *, force_entities=False):
         if self.closed:
             return
         for listener in tuple(self.subscribers):
@@ -229,10 +244,16 @@ class Runtime:
             except Exception:
                 _LOGGER.exception("Live subscriber failed")
         now = monotonic_time_coarse()
-        if now - self.last_entities >= self.model["options"]["entity_interval"]:
+        if (
+            force_entities
+            or now - self.last_entities >= self.model["options"]["entity_interval"]
+        ):
             self.last_entities = now
             for listener in tuple(self.entity_listeners):
-                listener()
+                try:
+                    listener()
+                except Exception:
+                    _LOGGER.exception("Result entity listener failed")
 
     @callback
     def request_compute(self):
@@ -274,6 +295,7 @@ class Runtime:
                     and not stop.is_set()
                 ):
                     self.positions = result
+                    self.position_clock = self.last_job
                     self.publish()
             except Exception:
                 _LOGGER.exception(
@@ -286,6 +308,8 @@ class Runtime:
         from .schema import validate_map
 
         async with self.write_lock:
+            if self.closed:
+                raise ValueError("Bermuda Map is unloading; retry after reload")
             # Reject uploads referencing unavailable/unowned background assets.
             validated = validate_map(data)
             from .http import asset_path
@@ -297,12 +321,14 @@ class Runtime:
                         raise ValueError(
                             "Background asset missing; upload it before saving"
                         )
+            if self.closed:
+                raise ValueError("Bermuda Map is unloading; retry after reload")
             model = await self.storage.save(validated, expected)
             self.generation += 1
             self.stop.set()
             self.positions = {}
             self.source_updated()
-            self.publish()
+            self.publish(force_entities=True)
             return model
 
     def capture_tick(self):
@@ -349,6 +375,8 @@ class Runtime:
     async def calibration_command(self, action, data):
         from .schema import number
 
+        if self.closed:
+            raise ValueError("Bermuda Map is unloading")
         if action == "start":
             target = next(
                 (t for t in self.model["targets"] if t["id"] == data.get("target_id")),
@@ -423,6 +451,8 @@ class Runtime:
         self.closed = True
         self.stop.set()
         self.generation += 1
+        async with self.write_lock:
+            pass  # Drain admitted Store writes before completing unload.
         if self.unsubscribe:
             self.unsubscribe()
             self.unsubscribe = None

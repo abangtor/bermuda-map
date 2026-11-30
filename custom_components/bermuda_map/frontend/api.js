@@ -2,10 +2,13 @@ export const clone = value => structuredClone(value);
 export async function command(hass, action, data = {}) {
   return hass.callWS({type: "bermuda_map/command", action, data});
 }
-export async function imageBlob(hass, id) {
+export async function readAsset(hass, id) {
   const response = await hass.fetchWithAuth(`/api/bermuda_map/assets/${encodeURIComponent(id)}`);
   if (!response.ok) throw new Error(`Image read failed (${response.status})`);
-  return URL.createObjectURL(await response.blob());
+  return response.blob();
+}
+export async function imageBlob(hass, id) {
+  return URL.createObjectURL(await readAsset(hass,id));
 }
 export async function upload(hass, file) {
   if (file.size > 10 * 1024 * 1024) throw new Error("Image exceeds 10 MiB");

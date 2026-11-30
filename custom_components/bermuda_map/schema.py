@@ -21,6 +21,19 @@ def text(value, limit=160):
     return value
 
 
+def integer(value, minimum, maximum):
+    value = number(value, minimum, maximum)
+    if not value.is_integer():
+        raise ValueError("Expected a whole number")
+    return int(value)
+
+
+def boolean(value):
+    if not isinstance(value, bool):
+        raise ValueError("Expected true/false")
+    return value
+
+
 def ident(value):
     value = text(value)
     if not value or not re.fullmatch(r"[A-Za-z0-9_.:-]+", value):
@@ -70,7 +83,7 @@ def options(data):
             result[key] = value
         else:
             result[key] = number(value, *bounds[key])
-    result["trail_length"] = int(result["trail_length"])
+    result["trail_length"] = integer(result["trail_length"], 0, 300)
     return result
 
 
@@ -108,7 +121,7 @@ def validate_map(data):
         raise ValueError("Use 1–8 floors")
     result = {
         "schema_version": 1,
-        "revision": int(number(data.get("revision", 0), 0, 1e9)),
+        "revision": integer(data.get("revision", 0), 0, 1e9),
         "name": text(data.get("name", "Home")),
         "options": options(data.get("options", {})),
         "floors": [],
@@ -189,7 +202,7 @@ def validate_map(data):
             for op in wall.get("openings", []):
                 if len(openings) >= 32:
                     raise ValueError("Too many openings")
-                seg = int(number(op["segment"], 0, len(ps) - 2))
+                seg = integer(op["segment"], 0, len(ps) - 2)
                 start = number(op["start"], 0, 1)
                 end = number(op["end"], 0, 1)
                 if start >= end:
@@ -257,7 +270,7 @@ def validate_map(data):
                         -110,
                         -20,
                     ),
-                    calibrated=bool(item.get("calibrated", False)),
+                    calibrated=boolean(item.get("calibrated", False)),
                 )
             result[field].append(common)
     return deepcopy(result)

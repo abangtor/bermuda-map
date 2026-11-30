@@ -12,7 +12,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 
-from .const import DOMAIN, PLATFORMS, SOURCE_DOMAIN
+from .const import DOMAIN, PLATFORMS, SOURCE_DOMAIN, STATIC_URL, VERSION
 from .http import AssetsView
 from .runtime import Runtime
 from .websocket import register
@@ -48,28 +48,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown)
     )
+    card_registered = False
     try:
-        if not hass.data.get(f"{DOMAIN}_registered"):
+        if not hass.data.get(f"{DOMAIN}_static_{VERSION}"):
             await hass.http.async_register_static_paths(
                 [
                     StaticPathConfig(
-                        "/bermuda_map_static",
+                        STATIC_URL,
                         str(Path(__file__).parent / "frontend"),
                         False,
                     )
                 ]
             )
+            hass.data[f"{DOMAIN}_static_{VERSION}"] = True
+        if not hass.data.get(f"{DOMAIN}_registered"):
             hass.http.register_view(AssetsView())
             register(hass)
             hass.data[f"{DOMAIN}_registered"] = True
-        frontend.add_extra_js_url(hass, "/bermuda_map_static/card.js?v=0.1.0-dev.1")
+        frontend.add_extra_js_url(hass, f"{STATIC_URL}/card.js")
+        card_registered = True
         await panel_custom.async_register_panel(
             hass,
             frontend_url_path="bermuda-map",
             webcomponent_name="bermuda-map-panel",
             sidebar_title="Bermuda Map",
             sidebar_icon="mdi:floor-plan",
-            module_url="/bermuda_map_static/panel.js?v=0.1.0-dev.1",
+            module_url=f"{STATIC_URL}/panel.js",
             embed_iframe=False,
             require_admin=False,
         )
@@ -78,6 +82,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await runtime.close()
         hass.data.pop(DOMAIN, None)
         frontend.async_remove_panel(hass, "bermuda-map", warn_if_unknown=False)
+        if card_registered:
+            frontend.remove_extra_js_url(hass, f"{STATIC_URL}/card.js")
         raise
     return True
 
@@ -88,7 +94,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await entry.runtime_data.close()
     hass.data.pop(DOMAIN, None)
     frontend.async_remove_panel(hass, "bermuda-map", warn_if_unknown=False)
-    frontend.remove_extra_js_url(hass, "/bermuda_map_static/card.js?v=0.1.0-dev.1")
+    frontend.remove_extra_js_url(hass, f"{STATIC_URL}/card.js")
     return True
 
 

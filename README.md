@@ -2,8 +2,8 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.1.** The backend and bundled frontend are implemented.
-> Eleven focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> **Development build: 0.1.0-dev.2.** The backend and bundled frontend are implemented.
+> Fourteen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Not yet smoke-tested inside a running HA installation or rendered in an actual HA browser.**
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
@@ -15,7 +15,8 @@
 - Local PNG/JPEG/WebP background upload, real-world scale, pan/zoom, opacity and origin.
 - Scanner discovery, placement and dragging; editable x/y/height and radio correction.
 - Rooms linked to HA areas, walls/material presets, doors/openings, walkable/excluded polygons.
-- Touch pointer editing, undo/redo, coordinate forms, explicit save, map import/export.
+- Touch pointer editing, draggable polygon vertices, undo/redo, coordinate forms and explicit save.
+- Memory-only navigation draft recovery and portable map/background bundle import/export.
 - RSSI-domain wall-aware grid positioning, short trails, age/reliability weighting, robust errors,
   temporal movement prior, uncertainty and ambiguous/insufficient-geometry states.
 - Guided known-point calibration with whole-point holdouts; separate floor-loss fitting.
@@ -96,17 +97,28 @@ A browser reload may be needed after first installation or an upgrade.
 Map/location/image reads default to administrators only. **Allow viewers** explicitly shares
 them with active signed-in users. All edits/uploads/imports/calibration remain administrator-only.
 Raw readings are delivered through authenticated live messages, not Recorder attributes.
+Result age is rechecked at delivery time, including solver/queue delays; expired results lose
+their coordinates, area and trail instead of looking fresh.
 All output sensors are **disabled by default**: enable only those you want exposed to ordinary
 HA entity consumers/automations. The map works without enabling any of them.
 HA entity permissions/exposure still apply to sensors that you explicitly enable.
+
+Unsaved drafts survive sidebar navigation in memory on the same authenticated connection.
+Drafts are scoped to the user and integration entry, never written to localStorage/sessionStorage,
+and cleared on logout/user change, access revocation or successful save. A changed server revision
+requires explicit draft recovery; ordinary browser reload still needs saving or exporting first.
+Saving does not overwrite edits made while its request was pending; undo retains the current
+server revision so a subsequent save does not create a false conflict.
 
 Map files use HA-managed private Store; private images live in `<HA config>/bermuda_map_assets`,
 not `/local` or the integration directory. No cloud telemetry. Default diagnostics contain counts,
 not identifiers, household names, floor plans or positions.
 
 Removing the integration deliberately does **not** purge saved maps/images. Export before removal;
-re-adding creates a new config-entry store. A configuration export contains image references,
-not image bytes: re-upload images when moving to another HA instance. Orphan images are not
+re-adding creates a new config-entry store. **Export configuration** produces lightweight JSON with image references only.
+**Export with backgrounds** creates a portable JSON bundle with up to 20 MiB of private images
+(30 MiB file limit). Import validates geometry before uploading images, assigns new local asset
+IDs and asks for confirmation before replacing the map. Treat bundles as private household data. Orphan images are not
 removed automatically; the authenticated admin asset-delete endpoint refuses in-use assets.
 
 ## Development / release

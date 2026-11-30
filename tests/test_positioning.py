@@ -125,6 +125,47 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(value["status"], "unknown_floor")
         self.assertIsNone(value["x"])
 
+    def test_delivery_time_expires_slow_worker_results(self):
+        raw = {
+            "status": "tracking",
+            "age": 2.0,
+            "x": 3,
+            "y": 4,
+            "area": "Test",
+            "contributors": 3,
+            "trail": [[3, 4]],
+            "modes": [[3, 4]],
+            "uncertainty": 1,
+        }
+        result = m.current_position(raw, elapsed=20, max_age=15)
+        self.assertEqual(result["status"], "stale")
+        self.assertEqual(result["age"], 22)
+        self.assertIsNone(result["x"])
+        self.assertFalse(result["trail"])
+        self.assertEqual(raw["x"], 3)
+
+    def test_source_failure_clears_fresh_location(self):
+        result = m.current_position(
+            {"status": "tracking", "age": 1, "x": 1, "y": 2},
+            elapsed=0,
+            max_age=15,
+            source_ok=False,
+        )
+        self.assertEqual(result["status"], "stale")
+        self.assertIsNone(result["y"])
+
+    def test_import_does_not_coerce_confidence_flags_or_fractional_indexes(self):
+        data = model()
+        data["targets"][0]["calibrated"] = "false"
+        with self.assertRaises(ValueError):
+            schema.validate_map(data)
+        data = model()
+        data["revision"] = 1.5
+        with self.assertRaises(ValueError):
+            schema.validate_map(data)
+        with self.assertRaises(ValueError):
+            schema.options({"trail_length": 2.5})
+
     def test_heldout_calibration_improves_synthetic_reference(self):
         truth = model()
         initial = deepcopy(truth)

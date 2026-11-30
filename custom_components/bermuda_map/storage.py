@@ -5,7 +5,7 @@ from copy import deepcopy
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
-from .schema import empty_map, validate_map
+from .schema import empty_map, integer, validate_map
 
 
 class MapStorage:
@@ -20,6 +20,7 @@ class MapStorage:
             self.model = validate_map(data)
 
     async def save(self, data, expected_revision):
+        expected_revision = integer(expected_revision, 0, 1e9)
         if expected_revision != self.model["revision"]:
             raise ValueError("revision_conflict: reload before saving")
         model = validate_map(data)

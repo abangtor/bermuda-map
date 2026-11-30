@@ -25,11 +25,16 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
         floors:[{id:'ground',name:'Synthetic floor',width:10,height:8,elevation:0,ha_floor_id:'',background:null,rooms:[],walls:[],walkable:[],excluded:[]}],scanners,
         targets:[{id:'beacon-a',name:'Synthetic beacon',floor_id:'ground',color:'#ffb74d',reference_rssi:-65,calibrated:true}]};
       const live={source_ok:true,map_revision:0,positions:{'beacon-a':{x:4,y:4,floor_id:'ground',status:'tracking',uncertainty:2,age:1,contributors:3,trail:[[3,4],[4,4]]}},readings:scanners.map(s=>({target_id:'beacon-a',scanner_id:s.id,rssi:-65,age:1})),calibration:null};
-      const data={map,live,discovered:{scanners,targets:map.targets},is_admin:true,areas:[],floors:[]};
-      window.fakeHass={user:{id:'synthetic-admin'},callWS:async message=>{
+      const data={entry_id:"synthetic-entry",map,live,discovered:{scanners,targets:map.targets},is_admin:true,areas:[],floors:[]};
+      window.syntheticData=data;window.uploadedAssets=[];
+      window.fakeHass={fetchWithAuth:async (url,options={})=>{
+        if(options.method==='POST'){window.uploadedAssets.push(options.body);return new Response(JSON.stringify({asset_id:String(window.uploadedAssets.length+1).padStart(32,'0'),width:1,height:1}));}
+        if(options.method==='DELETE')return new Response('{}');
+        return new Response(Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6uUAAAAASUVORK5CYII='),c=>c.charCodeAt(0)),{headers:{'Content-Type':'image/png'}});
+      },user:{id:'synthetic-admin'},callWS:async message=>{
         if(message.type==='bermuda_map/bootstrap')return structuredClone(data);
-        if(message.action==='save'){data.map=structuredClone(message.data.map);data.map.revision++;data.live.map_revision=data.map.revision;return structuredClone(data.map);}
-        if(message.action==='import')return structuredClone(message.data.map);
+        if(message.action==='save'){const submitted=structuredClone(message.data.map);if(window.deferSave)await new Promise(resolve=>{window.finishSave=resolve;});data.map=submitted;data.map.revision++;data.live.map_revision=data.map.revision;return structuredClone(data.map);}
+        if(message.action==='import'){if(message.data.apply){data.map=structuredClone(message.data.map);data.map.revision++;data.live.map_revision=data.map.revision;return structuredClone(data.map);}return structuredClone(message.data.map);}
         if(message.action==='export')return structuredClone(data.map);
         return null;
       },connection:{subscribeMessage:async callback=>{callback(structuredClone(live));return ()=>{};}}};
@@ -50,6 +55,53 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await panel.getByRole('button',{name:'Save changes *',exact:true}).click();
     await panel.getByRole('button',{name:'Saved',exact:true}).waitFor();
     assert.equal(await panel.evaluate(p=>p.model.revision),1);
+    // Save must not discard edits made while the request is pending; undo keeps current revision.
+    await panel.getByRole('button',{name:'Undo',exact:true}).click();
+    assert.equal(await panel.evaluate(p=>p.model.revision),1);
+    await page.evaluate(()=>{
+      const p=document.querySelector('bermuda-map-panel');window.deferSave=true;
+      p.change(()=>p.floor.name='Before save');window.pendingSave=p.save();
+    });
+    await page.waitForFunction(()=>Boolean(window.finishSave));
+    await panel.evaluate(p=>p.change(()=>p.floor.name='Newer unsaved edit'));
+    await page.evaluate(async()=>{window.deferSave=false;window.finishSave();await window.pendingSave;});
+    assert.equal(await panel.evaluate(p=>p.floor.name),'Newer unsaved edit');
+    assert.equal(await panel.evaluate(p=>p.dirty),true);
+    assert.equal(await panel.evaluate(p=>p.model.revision),2);
+    // A new panel instance on the same authenticated connection recovers an unsaved SPA draft.
+    await page.evaluate(()=>{
+      document.querySelector('bermuda-map-panel').remove();
+      const p=document.createElement('bermuda-map-panel');p.style.height='100vh';p.hass=window.fakeHass;document.body.append(p);
+    });
+    await panel.getByRole('heading',{name:'Bermuda Map',exact:true}).waitFor();
+    assert.equal(await panel.evaluate(p=>p.floor.name),'Newer unsaved edit');
+    assert.equal(await panel.evaluate(p=>p.dirty),true);
+    await panel.getByRole('button',{name:'Save changes *',exact:true}).click();
+    await panel.getByRole('button',{name:'Saved',exact:true}).waitFor();
+    await panel.getByRole('button',{name:'Exclude',exact:true}).click();
+    for(const point of [[2,4],[4,4],[4,6]])await clickWorld(...point);
+    await panel.getByRole('button',{name:'Finish shape',exact:true}).click();
+    await panel.getByRole('button',{name:'Select / move',exact:true}).click();
+    await clickWorld(3.5,4.5);
+    assert.equal(await panel.locator('svg [data-kind="excluded"][data-vertex]').count(),3);
+    const vertex=panel.locator('svg [data-kind="excluded"][data-vertex="0"]');
+    const handle=await vertex.boundingBox();
+    await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();
+    const moved=await panel.locator('svg').evaluate(svg=>{const p=new DOMPoint(1.75,3.75).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};});
+    await page.mouse.move(moved.x,moved.y);await page.mouse.up();
+    assert.deepEqual(await panel.evaluate(p=>p.floor.excluded[0][0]),[1.75,3.75]);
+    await panel.getByRole('button',{name:'Delete selected',exact:true}).click();
+    assert.equal(await panel.evaluate(p=>p.floor.excluded.length),0);
+    // Portable bundles use only authenticated existing APIs and rewrite uploaded image IDs.
+    const portable=await page.evaluate(async()=>{
+      const {exportBundle,prepareImport,applyImport}=await import('/bundle.js');
+      const old='1'.repeat(32);window.syntheticData.map.floors[0].background={asset_id:old,x:0,y:0,width:5,height:5,opacity:.5};
+      const exported=await exportBundle(window.fakeHass);
+      const prepared=await prepareImport(window.fakeHass,exported);
+      const saved=await applyImport(window.fakeHass,prepared,window.syntheticData.map.revision);
+      return {count:Object.keys(exported.assets).length,old,newId:saved.floors[0].background.asset_id,uploads:window.uploadedAssets.length};
+    });
+    assert.equal(portable.count,1);assert.equal(portable.uploads,1);assert.notEqual(portable.newId,portable.old);
     await page.setViewportSize({width:390,height:844});
     assert.equal(await panel.locator('svg').isVisible(),true);
     await page.evaluate(()=>{
@@ -58,6 +110,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     const card=page.locator('bermuda-map-card');await card.getByRole('heading',{name:'Synthetic card'}).waitFor();
     assert.equal(await card.getByRole('button',{name:'Wall',exact:true}).count(),0);
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: panel/card render, wall pointer editing, save roundtrip, mobile layout. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, mobile layout. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

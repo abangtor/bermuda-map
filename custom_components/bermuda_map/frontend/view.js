@@ -1,6 +1,8 @@
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
 import {draw, svgNode, worldPoint} from "./renderer.js";
 import {styles} from "./styles.js";
+import {keepDraft, recoverDraft, forgetDraft} from "./drafts.js";
+import {exportBundle, prepareImport, applyImport, MAX_BUNDLE_BYTES} from "./bundle.js";
 
 const MATERIALS = {drywall:3, brick:7, concrete:12, glass:2, wood:3, custom:4};
 const uid = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,"0")).join("");
@@ -10,17 +12,19 @@ export class BermudaMapView extends HTMLElement {
     super();this.attachShadow({mode:"open"});this.readOnly=false;this.tool="pan";this.floorId=null;
     this.images=new Map();this.loadingImages=new Set();this.draft=[];this.undoStack=[];this.redoStack=[];
     this.dirty=false;this.snap=true;this.selected=null;this.view=null;this.error="";this.retry=null;
+    this.editGeneration=0;this.saving=false;this.recoveryDraft=null;
     this.authGeneration=0;this.beforeUnload=event=>{if(this.dirty){event.preventDefault();event.returnValue="";}};
   }
   set hass(value){
     const changed=this._hass?.user?.id!==value?.user?.id;
+    if(changed&&this._hass)forgetDraft(this._hass.connection);
     this._hass=value;
-    if(changed){this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.clearImages();this.render();}
+    if(changed){this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;this.clearImages();this.render();}
     if(this.isConnected&&!this.data&&!this.connecting)this.connect();
   }
   get hass(){return this._hass;}
   connectedCallback(){window.addEventListener("beforeunload",this.beforeUnload);if(this.hass&&!this.unsubscribe)this.connect();}
-  disconnectedCallback(){window.removeEventListener("beforeunload",this.beforeUnload);this.teardown();this.clearImages();}
+  disconnectedCallback(){this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);this.teardown();this.clearImages();}
   teardown(){this.unsubscribe?.();this.unsubscribe=null;clearTimeout(this.retry);this.retry=null;}
   clearImages(){for(const url of this.images.values())URL.revokeObjectURL(url);this.images.clear();}
   async connect(){
@@ -29,11 +33,18 @@ export class BermudaMapView extends HTMLElement {
       const data=await this.hass.callWS({type:"bermuda_map/bootstrap"});
       if(!this.isConnected||authGeneration!==this.authGeneration)return;
       this.data=data;if(!this.dirty)this.model=clone(data.map);this.live=data.live;this.error="";
+      if(this.admin&&!this.dirty){
+        const draft=recoverDraft(this.hass.connection,this.hass.user.id,data.entry_id);
+        if(draft){
+          if(draft.map.revision===data.map.revision){this.model=draft.map;this.floorId=draft.floorId;this.dirty=true;this.notice="Restored your unsaved navigation draft (memory only).";}
+          else {this.recoveryDraft=draft;this.notice="An unsaved draft exists, but the saved map has changed. Recover explicitly or discard it.";}
+        }
+      }
       this.floorId=this.floorId??this.model.floors[0].id;
       this.unsubscribe?.();
       const unsubscribe=await this.hass.connection.subscribeMessage(message=>{
         if(authGeneration!==this.authGeneration)return;
-        if(message.access_revoked){this.teardown();this.data=null;this.model=null;this.clearImages();this.error="Location access revoked";this.render();return;}
+        if(message.access_revoked){forgetDraft(this.hass.connection);this.teardown();this.data=null;this.model=null;this.clearImages();this.error="Location access revoked";this.render();return;}
         if(message.unloaded){this.teardown();this.data=null;this.render();this.retry=setTimeout(()=>this.connect(),2500);return;}
         this.live=message;
         if(message.map_revision!==this.model?.revision&&!this.dirty){this.refresh();return;}
@@ -55,8 +66,15 @@ export class BermudaMapView extends HTMLElement {
   get admin(){return this.data?.is_admin&&!this.readOnly;}
   get floor(){return this.model?.floors.find(f=>f.id===this.floorId)??this.model?.floors[0];}
   get editing(){return this.admin&&this.tool!=="pan";}
-  remember(){this.undoStack.push(clone(this.model));if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[];this.dirty=true;}
-  change(action){if(!this.admin)return;this.remember();action();this.render();}
+  remember(){this.editGeneration++;this.undoStack.push(clone(this.model));if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[];this.dirty=true;}
+  rememberDraft(){if(this.admin&&this.dirty&&this.model)keepDraft(this.hass.connection,this.hass.user.id,this.data.entry_id,this.model,this.floorId);}
+  change(action){if(!this.admin)return;this.remember();action();this.rememberDraft();this.render();}
+  history(direction){
+    const from=direction==="undo"?this.undoStack:this.redoStack,to=direction==="undo"?this.redoStack:this.undoStack;
+    if(!from.length)return;
+    to.push(clone(this.model));this.model=from.pop();this.model.revision=this.data.map.revision;
+    this.editGeneration++;this.dirty=true;this.selected=null;this.rememberDraft();this.render();
+  }
   async perform(action){try{await action();}catch(error){this.fail(error);}}
   async ask(label,initial=""){
     const dialog=el("dialog");const input=el("input",{value:initial,"aria-label":label});
@@ -71,10 +89,19 @@ export class BermudaMapView extends HTMLElement {
   }
   async confirm(label){return (await this.ask(`${label} Type YES to confirm.`))==="YES";}
   async save(){
-    const authGeneration=this.authGeneration;
-    const map=await command(this.hass,"save",{map:this.model,expected_revision:this.model.revision});
-    if(authGeneration!==this.authGeneration||!this.isConnected)return;
-    this.model=map;this.data.map=clone(map);this.dirty=false;this.notice="Saved";this.error="";this.render();await this.refresh();
+    if(this.saving)return;
+    const authGeneration=this.authGeneration,editGeneration=this.editGeneration;
+    const submitted=clone(this.model);this.saving=true;this.render();
+    try{
+      const map=await command(this.hass,"save",{map:submitted,expected_revision:submitted.revision});
+      if(authGeneration!==this.authGeneration||!this.isConnected)return;
+      this.data.map=clone(map);this.error="";
+      if(editGeneration===this.editGeneration){
+        this.model=map;this.dirty=false;this.notice="Saved";forgetDraft(this.hass.connection);
+      }else{
+        this.model.revision=map.revision;this.dirty=true;this.notice="Earlier edits saved; newer changes are still unsaved.";this.rememberDraft();
+      }
+    }finally{this.saving=false;if(authGeneration===this.authGeneration&&this.isConnected)this.render();}
   }
   resetView(){this.view=null;this.drawMap();}
   zoom(factor,point){
@@ -102,19 +129,26 @@ export class BermudaMapView extends HTMLElement {
     const header=el("header",{},[el("h2",{text:this.config?.title??"Bermuda Map"}),floorSelect]);
     if(!this.readOnly){
       header.append(button("☰",()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true})),{"aria-label":"Toggle Home Assistant menu"}));
-      if(this.admin)header.append(button(this.dirty?"Save changes *":"Saved",()=>this.perform(()=>this.save()),{disabled:!this.dirty}),
-        button("Reload",()=>this.perform(async()=>{if(!this.dirty||await this.confirm("Discard unsaved edits?")){this.dirty=false;this.undoStack=[];await this.refresh();}})));
+      if(this.admin)header.append(button(this.saving?"Saving…":this.dirty?"Save changes *":"Saved",()=>this.perform(()=>this.save()),{disabled:!this.dirty||this.saving}),
+        button("Reload",()=>this.perform(async()=>{if(!this.dirty||await this.confirm("Discard unsaved edits?")){this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;forgetDraft(this.hass.connection);await this.refresh();}}),{disabled:this.saving}));
     }
     shell.append(header);
     if(this.error)shell.append(el("div",{class:"error",text:this.error}));
     if(this.notice)shell.append(el("div",{class:"notice",text:this.notice}));
+    if(this.admin&&this.recoveryDraft)shell.append(el("div",{class:"row"},[
+      button("Recover navigation draft",()=>this.perform(async()=>{
+        if(await this.confirm("Recover the old draft over the current map? Saving will still be required.")){
+          this.remember();this.model=clone(this.recoveryDraft.map);this.model.revision=this.data.map.revision;
+          this.recoveryDraft=null;this.notice="Recovered draft; save to commit it.";this.rememberDraft();this.render();
+        }
+      })),button("Discard navigation draft",()=>{forgetDraft(this.hass.connection);this.recoveryDraft=null;this.notice="Draft discarded";this.render();})]));
     const tools=el("div",{class:"toolbar"},[button("+",()=>this.zoom(.8),{"aria-label":"Zoom in"}),button("−",()=>this.zoom(1.25),{"aria-label":"Zoom out"}),button("Fit",()=>this.resetView())]);
     if(this.admin){
       for(const [tool,label] of [["pan","Pan"],["select","Select / move"],["scanner","Place scanner"],["wall","Wall"],["room","Room"],["walkable","Walkable"],["excluded","Exclude"],["scale","Scale image"],["calibrate","Calibration point"]])
         tools.append(button(label,()=>this.setTool(tool),{class:this.tool===tool?"active":""}));
       tools.append(this.finishButton=button("Finish shape",()=>this.perform(()=>this.finishDraft()),{disabled:!this.draft.length}),
-        button("Undo",()=>{if(!this.undoStack.length)return;this.redoStack.push(clone(this.model));this.model=this.undoStack.pop();this.dirty=true;this.render();},{disabled:!this.undoStack.length}),
-        button("Redo",()=>{if(!this.redoStack.length)return;this.undoStack.push(clone(this.model));this.model=this.redoStack.pop();this.dirty=true;this.render();},{disabled:!this.redoStack.length}),
+        button("Undo",()=>this.history("undo"),{disabled:!this.undoStack.length}),
+        button("Redo",()=>this.history("redo"),{disabled:!this.redoStack.length}),
         el("label",{},[el("input",{type:"checkbox",checked:this.snap,onchange:event=>{this.snap=event.target.checked;}}),el("span",{text:"Snap .25 m"})]));
     }
     if(!this.readOnly)shell.append(tools);
@@ -124,7 +158,7 @@ export class BermudaMapView extends HTMLElement {
     this.svg.addEventListener("pointermove",event=>this.pointerMove(event));
     this.svg.addEventListener("pointerup",event=>this.perform(()=>this.pointerUp(event)));
     this.svg.addEventListener("pointercancel",()=>{this.drag=null;});
-    this.svg.addEventListener("keydown",event=>{if(event.key==="Escape"){this.draft=[];this.selected=null;this.drawMap();}});
+    this.svg.addEventListener("keydown",event=>{if(event.key==="Escape"){this.draft=[];this.selected=null;this.render();}});
     const layout=el("div",{class:"layout"},[canvas]);
     if(!this.readOnly){this.aside=el("aside");this.buildAside();layout.append(this.aside);}
     shell.append(layout);root.append(shell);this.drawMap();this.updateLive();
@@ -140,7 +174,7 @@ export class BermudaMapView extends HTMLElement {
     draw(this.svg,this.model,this.floor,this.live,{image:bg?this.images.get(bg.asset_id):null,view:this.view,draft:this.draft,selected:this.selected});
   }
   point(event){const p=worldPoint(this.svg,event);return p.map((v,i)=>Math.max(0,Math.min(i?this.floor.height:this.floor.width,this.snap?Math.round(v*4)/4:v)));}
-  hit(event){const node=event.target.closest?.("[data-kind]");return node?{kind:node.dataset.kind,id:node.dataset.id}:null;}
+  hit(event){const node=event.target.closest?.("[data-kind]");return node?{kind:node.dataset.kind,id:node.dataset.id,...(node.dataset.vertex!==undefined?{vertex:Number(node.dataset.vertex)}:{})}:null;}
   pointerDown(event){
     if(event.button!==0)return;
     const p=worldPoint(this.svg,event);const hit=this.hit(event);
@@ -162,14 +196,16 @@ export class BermudaMapView extends HTMLElement {
     const dx=p[0]-d.last[0],dy=p[1]-d.last[1];d.last=p;
     if(d.hit.kind==="scanner"){
       object.x=Math.max(0,Math.min(this.floor.width,object.x+dx));object.y=Math.max(0,Math.min(this.floor.height,object.y+dy));
+    }else if(d.hit.vertex!==undefined){
+      const ps=clone(object.points);ps[d.hit.vertex]=this.point(event);object.points=ps;
     }else object.points=object.points.map(q=>[q[0]+dx,q[1]+dy]);
     this.drawMap();
   }
   async pointerUp(event){
     const d=this.drag;this.drag=null;if(!d||d.moved){if(d?.remembered){
       const object=this.selectedObject();
-      if(this.snap&&object){if(d.hit.kind==="scanner"){object.x=Math.round(object.x*4)/4;object.y=Math.round(object.y*4)/4;}else object.points=object.points.map(p=>p.map(v=>Math.round(v*4)/4));}
-      this.render();}return;}
+      if(this.snap&&object){if(d.hit.kind==="scanner"){object.x=Math.min(this.floor.width,Math.round(object.x*4)/4);object.y=Math.min(this.floor.height,Math.round(object.y*4)/4);}else object.points=object.points.map(p=>p.map(v=>Math.round(v*4)/4));}
+      this.rememberDraft();this.render();}return;}
     if(!this.admin)return;
     const p=this.point(event);
     if(["wall","room","walkable","excluded"].includes(this.tool)){this.draft.push(p);this.drawMap();if(this.finishButton)this.finishButton.disabled=false;return;}
@@ -196,6 +232,11 @@ export class BermudaMapView extends HTMLElement {
   selectedObject(){
     if(!this.selected)return null;
     const {kind,id}=this.selected;
+    if(kind==="walkable"||kind==="excluded"){
+      const floor=this.floor,index=Number(id);
+      if(!floor[kind][index])return null;
+      return {get points(){return floor[kind][index];},set points(value){floor[kind][index]=value;}};
+    }
     return kind==="scanner"?this.model.scanners.find(s=>s.id===id):kind==="target"?this.model.targets.find(t=>t.id===id):
       this.floor[kind==="wall"?"walls":"rooms"].find(item=>item.id===id);
   }
@@ -263,18 +304,24 @@ export class BermudaMapView extends HTMLElement {
     const opts=el("details",{},[el("summary",{text:"Solver & privacy"})]);
     for(const [key,value]of Object.entries(this.model.options)){
       if(typeof value==="boolean")opts.append(el("label",{class:"field"},[el("span",{text:key}),el("input",{type:"checkbox",checked:value,onchange:event=>this.change(()=>this.model.options[key]=event.target.checked)})]));
-      else opts.append(field(key,value,v=>this.change(()=>this.model.options[key]=v),"number",{step:.25}));
+      else opts.append(field(key,value,v=>this.change(()=>this.model.options[key]=v),"number",{step:key==="trail_length"?1:.25}));
     }
     opts.append(el("p",{class:"hint",text:"Viewer access is off by default. Enabling it allows signed-in users to view configured locations and referenced floor plans. Result sensors are disabled by default; enable only those you want HA to expose."}));aside.append(opts);
     const data=el("details",{},[el("summary",{text:"Import / export & advanced shapes"})]);
-    data.append(button("Export configuration",()=>this.perform(async()=>download("bermuda-map.json",await command(this.hass,"export")))));
+    data.append(button("Export configuration",()=>this.perform(async()=>download("bermuda-map.json",await command(this.hass,"export")))),
+      button("Export with backgrounds",()=>this.perform(async()=>download("bermuda-map.bundle.json",await exportBundle(this.hass)))));
     const imp=el("input",{type:"file",accept:"application/json,.json",onchange:event=>this.perform(async()=>{
-      const file=event.target.files[0];if(!file)return;if(file.size>2*1024*1024)throw new Error("Import exceeds 2 MiB");
-      const input=JSON.parse(await file.text());const valid=await command(this.hass,"import",{map:input,apply:false});
-      if(await this.confirm(`Replace the map with ${valid.floors.length} floors, ${valid.scanners.length} scanners and ${valid.targets.length} targets?`)){
-        const saved=await command(this.hass,"import",{map:valid,apply:true,expected_revision:this.model.revision});this.model=saved;this.dirty=false;await this.refresh();
+      const file=event.target.files[0];if(!file)return;if(file.size>MAX_BUNDLE_BYTES)throw new Error("Import exceeds 30 MiB");
+      const hass=this.hass,authGeneration=this.authGeneration,expected=this.model.revision;
+      const prepared=await prepareImport(hass,JSON.parse(await file.text()));
+      if(authGeneration!==this.authGeneration||!this.isConnected)return;
+      const valid=prepared.map;
+      if(await this.confirm(`Replace the map with ${valid.floors.length} floors, ${valid.scanners.length} scanners, ${valid.targets.length} targets and ${prepared.images.size} bundled backgrounds?`)){
+        const saved=await applyImport(hass,prepared,expected,()=>authGeneration===this.authGeneration&&this.isConnected);
+        if(authGeneration!==this.authGeneration||!this.isConnected)return;
+        this.model=saved;this.dirty=false;this.undoStack=[];this.redoStack=[];forgetDraft(hass.connection);await this.refresh();
       }
-    })});data.append(imp,el("p",{class:"hint",text:"Configuration exports do not include private images or raw location history. Reupload images on another HA installation. Advanced geometry can be edited below without YAML."}));
+    })});data.append(imp,el("p",{class:"hint",text:"Use Export with backgrounds for portable maps (up to 20 MiB of images). Configuration-only export excludes image bytes; neither includes raw location history. Treat all exports as private."}));
     const raw=el("textarea",{"aria-label":"Floor geometry JSON"});raw.value=JSON.stringify({rooms:this.floor.rooms,walls:this.floor.walls,walkable:this.floor.walkable,excluded:this.floor.excluded},null,2);
     data.append(raw,button("Apply geometry JSON",()=>this.perform(async()=>{
       const input=JSON.parse(raw.value);const candidate=clone(this.model);const f=candidate.floors.find(f=>f.id===this.floor.id);for(const key of ["rooms","walls","walkable","excluded"])if(Array.isArray(input[key]))f[key]=input[key];
@@ -303,10 +350,13 @@ export class BermudaMapView extends HTMLElement {
     }else if(this.selected.kind==="target")return;
     if(item.points){
       const input=el("textarea",{"aria-label":"Selected shape coordinates"});input.value=JSON.stringify(item.points);
-      box.append(input,button("Set coordinates",()=>this.perform(async()=>{const ps=JSON.parse(input.value);if(!Array.isArray(ps))throw new Error("Expected coordinate array");const candidate=clone(this.model);const f=candidate.floors.find(f=>f.id===this.floor.id);const key=this.selected.kind==="wall"?"walls":"rooms";f[key].find(s=>s.id===this.selected.id).points=ps;const valid=await command(this.hass,"import",{map:candidate,apply:false});this.change(()=>this.model=valid);}))); 
+      box.append(input,button("Set coordinates",()=>this.perform(async()=>{const ps=JSON.parse(input.value);if(!Array.isArray(ps))throw new Error("Expected coordinate array");const candidate=clone(this.model);const f=candidate.floors.find(f=>f.id===this.floor.id);const kind=this.selected.kind;
+      if(kind==="walkable"||kind==="excluded")f[kind][Number(this.selected.id)]=ps;
+      else {const key=kind==="wall"?"walls":"rooms";f[key].find(s=>s.id===this.selected.id).points=ps;}const valid=await command(this.hass,"import",{map:candidate,apply:false});this.change(()=>this.model=valid);})));
     }
     box.append(button("Delete selected",()=>this.change(()=>{
       if(this.selected.kind==="scanner")this.model.scanners=this.model.scanners.filter(s=>s!==item);
+      else if(["walkable","excluded"].includes(this.selected.kind))this.floor[this.selected.kind].splice(Number(this.selected.id),1);
       else {const key=this.selected.kind==="wall"?"walls":"rooms";this.floor[key]=this.floor[key].filter(s=>s!==item);}this.selected=null;
     })));aside.append(box);
   }

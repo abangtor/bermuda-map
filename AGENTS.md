@@ -22,3 +22,5 @@ Read docs/IMPLEMENTATION_PLAN.md and docs/ARCHITECTURE.md before coding.
 
 - Pointer-only SVG redraws must also refresh dependent toolbar controls (e.g. enable Finish shape after adding draft points); retain the synthetic browser smoke regression.
 - Support HA on HTTP LAN URLs: browser-only secure-context APIs such as crypto.randomUUID need an insecure-context-compatible fallback.
+- Position freshness must be rechecked at delivery time, including solver queue/execution delays; never stamp worker completion as a fresh radio observation.
+- Keep server revision separate from undo history and preserve edits made while Save is pending. Draft recovery must remain memory-only and user/config-entry scoped.

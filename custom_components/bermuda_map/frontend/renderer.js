@@ -19,8 +19,8 @@ export function draw(svg, model, floor, live, config = {}) {
   const bg = floor.background;
   if (bg && config.image) svg.append(svgNode("image", {href: config.image, x: bg.x, y: bg.y,
     width: bg.width, height: bg.height, opacity: bg.opacity, preserveAspectRatio: "none"}));
-  for (const [polys, color] of [[floor.walkable, "#4ac7c8"], [floor.excluded, "#ed6d7e"]]) {
-    for (const ps of polys) svg.append(svgNode("polygon", {points: points(ps), fill: color, "fill-opacity": .12, stroke: color, "stroke-width": .04}));
+  for (const [kind, color] of [["walkable", "#4ac7c8"], ["excluded", "#ed6d7e"]]) {
+    floor[kind].forEach((ps,index)=>svg.append(svgNode("polygon", {"data-kind":kind,"data-id":index,points: points(ps), fill: color, "fill-opacity": .12, stroke: color, "stroke-width": .04})));
   }
   for (const room of floor.rooms) {
     const group = svgNode("g", {"data-kind": "room", "data-id": room.id});
@@ -51,13 +51,20 @@ export function draw(svg, model, floor, live, config = {}) {
     const position = live?.positions?.[target.id]; if (!position) continue;
     const center = position.x !== null && position.x !== undefined ? [position.x,position.y] : position.modes?.[0];
     if (!center) continue;
-    const g = svgNode("g", {"data-kind":"target","data-id":target.id});
+    const g = svgNode("g", {"data-kind":"target","data-id":target.id,"pointer-events":"none"});
     const color = target.color;
     if (position.uncertainty) g.append(svgNode("circle", {cx:center[0],cy:center[1],r:position.uncertainty,fill:color,"fill-opacity":.07,stroke:color,"stroke-opacity":.35,"stroke-width":.025,"stroke-dasharray":".12 .1"}));
     if (position.trail?.length) g.append(svgNode("polyline", {points:points(position.trail),fill:"none",stroke:color,"stroke-opacity":.4,"stroke-width":.04}));
     if (position.x !== null) g.append(title(svgNode("circle",{cx:center[0],cy:center[1],r:.14,fill:color}),`${target.name}: ${position.status}`));
     else g.append(svgNode("text",{x:center[0],y:center[1],fill:color,"font-size":.4},"?"));
     g.append(svgNode("text",{x:center[0]+.2,y:center[1]-.2,fill:color,"font-size":.3},target.name));svg.append(g);
+  }
+  if(config.selected){
+    const {kind,id}=config.selected;
+    const selected=kind==="wall"?floor.walls.find(w=>w.id===id)?.points:kind==="room"?floor.rooms.find(r=>r.id===id)?.points:
+      ["walkable","excluded"].includes(kind)?floor[kind][Number(id)]:null;
+    selected?.forEach((p,index)=>svg.append(svgNode("circle",{"data-kind":kind,"data-id":id,"data-vertex":index,
+      cx:p[0],cy:p[1],r:.13,fill:"#fff",stroke:"#137c88","stroke-width":.04})));
   }
   if (config.draft?.length) {
     svg.append(svgNode("polyline",{points:points(config.draft),fill:"none",stroke:"#ffc563","stroke-width":.06,"stroke-dasharray":".12 .08"}));

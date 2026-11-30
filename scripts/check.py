@@ -17,6 +17,9 @@ component = root / "custom_components/bermuda_map"
 manifest = json.loads((component / "manifest.json").read_text())
 assert manifest["domain"] == component.name
 assert "bermuda" in manifest["dependencies"]
+constants = {}
+exec((component / "const.py").read_text(), constants)
+assert constants["VERSION"] == manifest["version"]
 assert manifest["config_flow"] and manifest["requirements"] == []
 assert json.loads((component / "strings.json").read_text()) == json.loads(
     (component / "translations/en.json").read_text()

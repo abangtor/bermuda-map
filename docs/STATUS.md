@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.1
+# Implementation status — 0.1.0-dev.2
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -14,15 +14,25 @@
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
 
+## Additional hardening in dev.2
+
+- Delivery-time freshness checks include solver queue/execution time and clear expired locations.
+- Source loss forces entity updates; failed listeners are isolated; unload drains admitted Store writes.
+- Save-in-flight edits are retained; undo/redo keeps the latest known server revision.
+- User/entry-scoped memory-only navigation drafts; explicit recovery on revision conflicts.
+- Image-inclusive portable map bundles with bounded validation, authenticated uploads and ID remapping.
+- Draggable vertices and selection/movement/deletion for walkable/excluded polygons.
+- Strict boolean/whole-number import validation and versioned frontend module paths for upgrades.
+
 ## Verified locally
 
-- [x] 11 focused synthetic adapter/geometry/solver/calibration/schema checks.
+- [x] 14 focused synthetic adapter/geometry/solver/calibration/schema checks.
 - [x] All Python parses; JSON/manifest/translation consistency checks pass.
 - [x] All bundled ES modules pass `node --check`.
 - [x] Focused Python lint (undefined names, import ordering and unused imports) passes.
 - [x] ZIP builds without an npm step or external runtime.
-- [x] One Chromium smoke with a synthetic HA facade: panel/card render, pointer wall drawing,
-  save roundtrip and mobile layout. Found/fixed draft-toolbar state and HTTP-origin UUID issues.
+- [x] One Chromium smoke with a synthetic HA facade: panel/card render, pointer wall/polygon editing,
+  save race/undo, navigation recovery, portable-background roundtrip and mobile layout. Found/fixed draft-toolbar state and HTTP-origin UUID issues.
 - [x] [GitHub lean checks](https://github.com/abangtor/bermuda-map/actions/runs/46341818611) passed.
 - [x] [Marketplace/HACS + Hassfest](https://github.com/abangtor/bermuda-map/actions/runs/46341819779)
   passed on the first implementation commit. Final browser fixes have focused checks below.
@@ -46,12 +56,13 @@ The owner has not authorized installing/deploying this code into their HA instan
   three fresh on-floor receivers on at least two candidate floors; otherwise unknown.
 - Calibration fits at most six material groups. One receiver anchors offsets; path exponent
   stays fixed to limit degeneracy. Capture buffers and calibration revert are session-only.
-- JSON exports exclude image bytes and raw location history. Cross-install imports require
-  re-uploaded images; background IDs cannot name arbitrary filesystem paths.
-- Walkable/excluded polygons support drawing and advanced JSON edits, rather than a full CAD
-  vertex tool. Room/wall/scanner objects support direct selection/movement/deletion.
-- Unsaved-change warning covers browser unload and explicit Reload; HA SPA navigation may
-  still discard an unsaved draft. Save before leaving the panel.
+- Lightweight configuration exports exclude image bytes; portable JSON bundles include them
+  within a 20 MiB image budget. Raw location history is never exported. Background IDs cannot
+  name arbitrary filesystem paths.
+- Wall/room/walkable/excluded shapes support selection, movement, draggable vertices and
+  deletion. This remains a lightweight floor-plan editor, not a full CAD application.
+- Sidebar navigation drafts are recovered in memory for the same user/connection/entry;
+  browser reload, logout and lost browser state still require a prior save or export.
 - Enabled HA sensor outputs follow HA's own entity permissions, independently of panel policy.
 - Full frontend interaction and Home Assistant runtime compatibility remain unverified until
   the short smoke session, even if packaging validators pass.

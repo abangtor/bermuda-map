@@ -75,7 +75,7 @@ class PositionSensor(SensorEntity):
 
     @property
     def native_value(self):
-        position = self.runtime.positions.get(self.target_id, {})
+        position = self.runtime.position_for(self.target_id)
         return (
             position.get("status", "no_data")
             if self.kind == "position"
@@ -86,7 +86,7 @@ class PositionSensor(SensorEntity):
     def extra_state_attributes(self):
         if self.kind != "position":
             return None
-        p = self.runtime.positions.get(self.target_id, {})
+        p = self.runtime.position_for(self.target_id)
         return {
             key: p.get(key)
             for key in (

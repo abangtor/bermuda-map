@@ -18,9 +18,9 @@ Implemented module layout:
 custom_components/bermuda_map/
   __init__.py const.py manifest.json config_flow.py diagnostics.py
   bermuda_adapter.py models.py storage.py websocket.py http.py
-  geometry.py positioning.py calibration.py sensor.py repairs.py
+  geometry.py positioning.py calibration.py sensor.py
   strings.json translations/en.json
-  frontend/panel.js card.js renderer.js editor.js api.js styles.js
+  frontend/panel.js card.js view.js renderer.js api.js styles.js drafts.js bundle.js
   brand/icon.png
 ```
 
@@ -67,6 +67,8 @@ source monotonic stamp and computed age. Distances are optional diagnostics, not
 Reject nonfinite RSSI/stamps, -127 sentinel, nonpositive stamps and stale observations.
 Deduplicate `(logical target, scanner)` by newest source stamp, including rotating addresses.
 Source snapshots are latest available readings, NOT a guaranteed complete advertisement stream.
+Result delivery rechecks ages against the solve-input clock, including queue/execution delays;
+expired results clear coordinates/area/trails. Sensor reads use the same freshness helper.
 
 `Scanner`: stable registry/source identity, floor ID, x/y/z metres, correction dB, enabled.
 A scanner rename never changes its map position. Explicitly confirm identity migration if source
@@ -96,7 +98,7 @@ Imports cannot choose arbitrary filesystem paths or overwrite data without confi
 Payload model version is `schema_version: 1`. The development API consolidates writes into
 one administrator-only command instead of registering one handler per button:
 
-- `bermuda_map/bootstrap`: authorized viewer; map, source metadata, live state, HA areas/floors.
+- `bermuda_map/bootstrap`: authorized viewer; config-entry ID, map, source metadata, live state, HA areas/floors.
 - `bermuda_map/subscribe`: authorized viewer; initial/live state, revoked/unloaded events,
   maximum 32 subscribers, disconnect unsubscribe.
 - `bermuda_map/command`: administrator only; `action` + `data`.
@@ -115,6 +117,14 @@ Selected targets and solver settings are part of the validated map. The HA optio
 the same settings model. Incoming JSON commands are capped at 2 MiB. Subscription state is
 bounded and published at estimator cadence; HA connection transport provides queue handling.
 Static frontend code is public; no map/image/location payload is embedded in those assets.
+Frontend modules use a versioned URL directory so relative child imports also change on upgrades.
+
+Portable bundles are assembled/validated in the admin browser, not accepted as an oversized WS
+payload: up to 20 MiB image bytes and a 30 MiB JSON file. Geometry/settings are validated first;
+images are uploaded through authenticated bounded HTTP, IDs are rewritten, then the map is saved
+with its expected revision. Failed imports clean up only newly uploaded, unreferenced images.
+Memory-only draft recovery uses a WeakMap keyed by connection and scoped to user + config entry;
+no browser persistent storage. Server revision changes require explicit recovery, not silent overwrite.
 
 Authenticated HA HTTP views for image upload/read/export archives. Do NOT put floor plans under
 `/local` or ordinary unauthenticated static frontend paths. Validate MIME and magic bytes;

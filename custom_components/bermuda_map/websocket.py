@@ -31,6 +31,7 @@ async def bootstrap(hass, connection, msg):
     connection.send_result(
         msg["id"],
         {
+            "entry_id": runtime.entry.entry_id,
             "map": deepcopy(runtime.model),
             "live": runtime.live(),
             "discovered": runtime.metadata(),
