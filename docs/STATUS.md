@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.5
+# Implementation status — 0.1.0-dev.6
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,13 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Scanner picker in dev.6
+
+- Placement dropdown excludes scanners already placed on any floor. Placement clears the choice;
+  stale choices cannot move existing scanners. Removing a placement or undo restores availability.
+- Empty dropdown shows "All scanners placed" and is disabled. Existing placements remain editable.
+- Not deployed automatically.
 
 ## Wall drawing in dev.5
 

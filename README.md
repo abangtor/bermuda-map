@@ -2,11 +2,11 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.5.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.6.** The backend and bundled frontend are implemented.
 > Nineteen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
-> The dev.5 wall-drawing update has focused local checks but has not been deployed automatically.
+> The dev.6 scanner-picker update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 

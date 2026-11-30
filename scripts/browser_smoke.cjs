@@ -49,6 +49,30 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(viewport.page<=viewport.viewport+1,`Parent page overflows: ${JSON.stringify(viewport)}`);
     assert.equal(await panel.locator('svg [data-kind="scanner"]').count(),3);
     assert.equal(await panel.locator('svg [data-kind="target"]').count(),1);
+    // Placement picker excludes every floor, refreshes after placement/undo/removal,
+    // and cannot silently relocate a scanner when a stale selection survives.
+    const picker=panel.getByRole('combobox',{name:'Unplaced scanners'});
+    assert.equal(await picker.isDisabled(),true);
+    assert.equal(await picker.locator('option').innerText(),'All scanners placed');
+    await panel.evaluate(p=>{
+      p.data.discovered.scanners.push({id:'scanner-new',name:'New scanner'});
+      p.model.scanners[2].floor_id='upper';p.render();
+    });
+    assert.deepEqual(await picker.locator('option').allTextContents(),['Choose unplaced scanner','New scanner']);
+    await picker.selectOption('scanner-new');await clickWorld(5,5);
+    assert.equal(await picker.isDisabled(),true);
+    assert.equal(await panel.evaluate(p=>p.scannerChoice),'');
+    await panel.evaluate(p=>p.history('undo'));
+    assert.deepEqual(await picker.locator('option').allTextContents(),['Choose unplaced scanner','New scanner']);
+    await panel.evaluate(p=>{
+      p.scannerChoice='scanner-0';
+      p.model.scanners=p.model.scanners.filter(s=>s.id!=='scanner-1');p.render();
+    });
+    assert.deepEqual(await picker.locator('option').allTextContents(),['Choose unplaced scanner','Scanner 1','New scanner']);
+    await panel.evaluate(p=>{
+      p.model=structuredClone(p.data.map);p.data.discovered.scanners.pop();
+      p.undoStack=[];p.redoStack=[];p.dirty=false;p.selected=null;p.render();
+    });
     await panel.getByRole('button',{name:'Wall',exact:true}).click();
     async function clickWorld(x,y,double=false){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
       const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);if(double)await page.mouse.dblclick(point.x,point.y);else await page.mouse.click(point.x,point.y);}

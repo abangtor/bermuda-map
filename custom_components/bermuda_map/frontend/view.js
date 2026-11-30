@@ -71,6 +71,7 @@ export class BermudaMapView extends HTMLElement {
   fail(error){this.error=error.message??String(error);this.render();}
   get admin(){return this.data?.is_admin&&!this.readOnly;}
   get floor(){return this.model?.floors.find(f=>f.id===this.floorId)??this.model?.floors[0];}
+  get unplacedScanners(){const placed=new Set(this.model.scanners.map(s=>s.id));return this.data.discovered.scanners.filter(s=>!placed.has(s.id));}
   get editing(){return this.admin&&this.tool!=="pan";}
   remember(){this.editGeneration++;this.undoStack.push(clone(this.model));if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[];this.dirty=true;}
   rememberDraft(){if(this.admin&&this.dirty&&this.model)keepDraft(this.hass.connection,this.hass.user.id,this.data.entry_id,this.model,this.floorId);}
@@ -283,10 +284,12 @@ export class BermudaMapView extends HTMLElement {
       this.drawMap();if(this.finishButton)this.finishButton.disabled=this.draft.length<(this.tool==="wall"?2:3);return;
     }
     if(this.tool==="scanner"){
-      const id=this.scannerChoice??this.data.discovered.scanners.find(s=>!this.model.scanners.some(x=>x.id===s.id))?.id;
+      const available=this.unplacedScanners;
+      const id=(available.find(s=>s.id===this.scannerChoice)??available[0])?.id;
       if(!id)throw new Error("Choose an unplaced scanner in the sidebar");
       const device=this.data.discovered.scanners.find(s=>s.id===id);
-      this.change(()=>{this.model.scanners=this.model.scanners.filter(s=>s.id!==id);this.model.scanners.push({id,name:device?.name??id,floor_id:this.floor.id,x:p[0],y:p[1],z:1.2,offset:0});});
+      this.scannerChoice="";
+      this.change(()=>{this.model.scanners.push({id,name:device?.name??id,floor_id:this.floor.id,x:p[0],y:p[1],z:1.2,offset:0});});
     }else if(this.tool==="scale"){
       if(!this.floor.background)throw new Error("Upload a background first");
       this.draft.push(p);this.drawMap();
@@ -342,8 +345,11 @@ export class BermudaMapView extends HTMLElement {
       });
     }))]));aside.append(settings);
     const scanners=el("details",{open:""},[el("summary",{text:"Scanners"})]);
-    scanners.append(select([["","Choose scanner"],...this.data.discovered.scanners.map(s=>[s.id,s.name])],this.scannerChoice??"",v=>{this.scannerChoice=v;this.setTool("scanner");}));
-    scanners.append(el("p",{class:"hint",text:"Select a scanner, then click its physical location. Select/move also supports numeric coordinates."}));
+    const available=this.unplacedScanners;
+    if(!available.some(s=>s.id===this.scannerChoice))this.scannerChoice="";
+    const picker=select([["",available.length?"Choose unplaced scanner":"All scanners placed"],...available.map(s=>[s.id,s.name])],this.scannerChoice,v=>{this.scannerChoice=v;this.setTool("scanner");});
+    picker.setAttribute("aria-label","Unplaced scanners");picker.disabled=!available.length;scanners.append(picker);
+    scanners.append(el("p",{class:"hint",text:"Only unplaced scanners are listed. Click the map to place one; edit placed scanners below or with Select / move."}));
     for(const scanner of this.model.scanners.filter(s=>s.floor_id===this.floor.id))scanners.append(button(scanner.name,()=>{this.selected={kind:"scanner",id:scanner.id};this.tool="select";this.render();}));
     aside.append(scanners);
     this.buildSelection(aside);
