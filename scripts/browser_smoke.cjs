@@ -13,7 +13,7 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     const errors=[];page.on('pageerror', e=>errors.push(e.message));
     await page.route('http://bermuda-map.test/**', async route => {
       const filename=new URL(route.request().url()).pathname.slice(1);
-      if(filename==='harness')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><body style="margin:0;height:100vh"></body></html>'});
+      if(filename==='harness')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><body style="margin:0"><div id="ha-header" style="height:56px">Synthetic HA header</div><div id="ha-panel" style="display:block;padding:8px 0;box-sizing:border-box"></div></body></html>'});
       if(!/^[a-z]+\.js$/.test(filename))return route.abort();
       return route.fulfill({contentType:'text/javascript',body:await fs.readFile(path.join(frontend,filename),'utf8')});
     });
@@ -38,10 +38,15 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
         if(message.action==='export')return structuredClone(data.map);
         return null;
       },connection:{subscribeMessage:async callback=>{callback(structuredClone(live));return ()=>{};}}};
-      const panel=document.createElement('bermuda-map-panel');panel.style.height='100vh';panel.hass=window.fakeHass;document.body.append(panel);
+      const panel=document.createElement('bermuda-map-panel');panel.hass=window.fakeHass;document.querySelector('#ha-panel').append(panel);
     });
     const panel=page.locator('bermuda-map-panel');
     await panel.getByRole('heading',{name:'Bermuda Map',exact:true}).waitFor();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const viewport=await panel.evaluate(p=>({bottom:p.getBoundingClientRect().bottom,height:p.clientHeight,
+      viewport:window.innerHeight,page:document.scrollingElement.scrollHeight}));
+    assert.ok(viewport.bottom<=viewport.viewport,`Panel escapes an auto-height HA wrapper: ${JSON.stringify(viewport)}`);
+    assert.ok(viewport.page<=viewport.viewport+1,`Parent page overflows: ${JSON.stringify(viewport)}`);
     assert.equal(await panel.locator('svg [data-kind="scanner"]').count(),3);
     assert.equal(await panel.locator('svg [data-kind="target"]').count(),1);
     await panel.getByRole('button',{name:'Wall',exact:true}).click();
@@ -83,7 +88,7 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     // A new panel instance on the same authenticated connection recovers an unsaved SPA draft.
     await page.evaluate(()=>{
       document.querySelector('bermuda-map-panel').remove();
-      const p=document.createElement('bermuda-map-panel');p.style.height='100vh';p.hass=window.fakeHass;document.body.append(p);
+      const p=document.createElement('bermuda-map-panel');p.hass=window.fakeHass;document.querySelector('#ha-panel').append(p);
     });
     await panel.getByRole('heading',{name:'Bermuda Map',exact:true}).waitFor();
     assert.equal(await panel.evaluate(p=>p.floor.name),'Newer unsaved edit');
@@ -114,8 +119,22 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
       return {count:Object.keys(exported.assets).length,old,newId:saved.floors[0].background.asset_id,uploads:window.uploadedAssets.length};
     });
     assert.equal(portable.count,1);assert.equal(portable.uploads,1);assert.notEqual(portable.newId,portable.old);
+    // A genuinely bounded smaller parent must be respected, without depending on it.
+    await page.evaluate(()=>{document.querySelector('#ha-panel').style.height='620px';});
+    await page.waitForFunction(()=>{const p=document.querySelector('bermuda-map-panel'),parent=p.parentElement;return p.getBoundingClientRect().bottom<=parent.getBoundingClientRect().bottom;});
+    assert.ok(await panel.evaluate(p=>p.clientHeight<=604));
+    await page.evaluate(()=>{document.querySelector('#ha-panel').style.height='auto';});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    // Header/safe-area changes and resize must update the standalone bound height.
+    await page.evaluate(()=>{document.querySelector('#ha-header').style.height='96px';});
+    await page.waitForFunction(()=>document.scrollingElement.scrollHeight<=window.innerHeight+1);
+    assert.ok(await panel.evaluate(p=>p.getBoundingClientRect().bottom<=window.innerHeight));
+    await page.evaluate(()=>{document.querySelector('#ha-header').style.height='56px';});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.equal(await panel.locator('svg.map-svg').isVisible(),true);
+    assert.ok(await panel.evaluate(p=>p.getBoundingClientRect().bottom<=window.innerHeight));
     await panel.getByRole('button',{name:'Hide controls',exact:true}).click();
     assert.equal(await panel.locator('aside').count(),0);
     const expanded=await panel.locator('svg.map-svg').boundingBox();
@@ -128,7 +147,8 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     });
     const card=page.locator('bermuda-map-card');await card.getByRole('heading',{name:'Synthetic card'}).waitFor();
     assert.equal(await card.getByRole('button',{name:'Wall',exact:true}).count(),0);
+    assert.equal(await card.evaluate(c=>c.hasAttribute('data-viewport-bound')),false);
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, double-click/Enter finish, independent scrolling, icons, collapsible controls, mobile layout. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

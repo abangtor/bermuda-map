@@ -107,6 +107,7 @@ class PositionSensor(SensorEntity):
                 "position_status": p.get("status"),
                 "axis": self.kind[0],
                 "origin": "top_left",
+                "outside_map": p.get("outside_map"),
                 "map_revision": p.get("map_revision"),
             }
         if self.kind != "position":
@@ -123,5 +124,6 @@ class PositionSensor(SensorEntity):
                 "contributors",
                 "uncertainty",
                 "map_revision",
+                "outside_map",
             )
         }

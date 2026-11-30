@@ -1,6 +1,7 @@
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
-import {draw, svgNode, worldPoint} from "./renderer.js";
+import {draw, svgNode, worldPoint, defaultView} from "./renderer.js";
 import {styles} from "./styles.js";
+import {bindPanelViewport} from "./viewport.js";
 import {keepDraft, recoverDraft, forgetDraft} from "./drafts.js";
 import {exportBundle, prepareImport, applyImport, MAX_BUNDLE_BYTES} from "./bundle.js";
 
@@ -24,8 +25,8 @@ export class BermudaMapView extends HTMLElement {
     if(this.isConnected&&!this.data&&!this.connecting)this.connect();
   }
   get hass(){return this._hass;}
-  connectedCallback(){window.addEventListener("beforeunload",this.beforeUnload);if(this.hass&&!this.unsubscribe)this.connect();}
-  disconnectedCallback(){this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);this.teardown();this.clearImages();}
+  connectedCallback(){this.viewportCleanup?.();if(!this.readOnly)this.viewportCleanup=bindPanelViewport(this);window.addEventListener("beforeunload",this.beforeUnload);if(this.hass&&!this.unsubscribe)this.connect();}
+  disconnectedCallback(){this.viewportCleanup?.();this.viewportCleanup=null;this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);this.teardown();this.clearImages();}
   teardown(){this.unsubscribe?.();this.unsubscribe=null;clearTimeout(this.retry);this.retry=null;}
   clearImages(){for(const url of this.images.values())URL.revokeObjectURL(url);this.images.clear();}
   async connect(){
@@ -106,7 +107,7 @@ export class BermudaMapView extends HTMLElement {
   }
   resetView(){this.view=null;this.drawMap();}
   zoom(factor,point){
-    const f=this.floor;const v=this.view??[-.5,-.5,f.width+1,f.height+1];
+    const f=this.floor;const v=this.view??defaultView(this.model,f);
     const p=point??[v[0]+v[2]/2,v[1]+v[3]/2];
     if(v[2]*factor<1||v[2]*factor>1000)return;
     this.view=[p[0]-(p[0]-v[0])*factor,p[1]-(p[1]-v[1])*factor,v[2]*factor,v[3]*factor];this.drawMap();
@@ -200,7 +201,7 @@ export class BermudaMapView extends HTMLElement {
     this.svg.addEventListener("pointercancel",()=>{this.drag=null;});
     this.svg.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();this.perform(()=>this.finishDraft());}if(event.key==="Escape"){this.draft=[];this.selected=null;this.render();}});
     const layout=el("div",{class:this.controlsVisible?"layout":"layout controls-hidden"},[canvas]);
-    if(this.controlsVisible){this.aside=el("aside",{"aria-label":"Map controls"});this.buildAside();layout.append(this.aside);}
+    if(this.controlsVisible){this.aside=el("aside",{"aria-label":"Map controls",tabindex:"0"});this.buildAside();layout.append(this.aside);}
     else {this.aside=null;this.liveStatus=null;this.targetStatus=null;this.matrix=null;this.calStatus=null;}
     shell.append(layout);root.append(shell);this.restoreSidebar(this.sidebarState);this.drawMap();this.updateLive();
   }
@@ -228,7 +229,7 @@ export class BermudaMapView extends HTMLElement {
     if(Math.hypot(event.clientX-d.client[0],event.clientY-d.client[1])<4&&!d.moved)return;
     d.moved=true;const p=worldPoint(this.svg,event);
     if(this.tool==="pan"||!this.admin){
-      const f=this.floor;const v=this.view??[-.5,-.5,f.width+1,f.height+1];
+      const f=this.floor;const v=this.view??defaultView(this.model,f);
       this.view=[v[0]+d.start[0]-p[0],v[1]+d.start[1]-p[1],v[2],v[3]];this.drawMap();return;
     }
     if(this.tool!=="select"||!d.hit||d.hit.kind==="target")return;
@@ -356,8 +357,9 @@ export class BermudaMapView extends HTMLElement {
     const opts=el("details",{},[el("summary",{text:"Solver & privacy"})]);
     for(const [key,value]of Object.entries(this.model.options)){
       if(typeof value==="boolean")opts.append(el("label",{class:"field"},[el("span",{text:({allow_viewers:"Allow signed-in viewers",show_sidebar:"Show in HA sidebar (including admins)",show_editor_sidebar:"Show controls sidebar by default",floor_loss_calibrated:"Floor loss calibrated"})[key]??key}),el("input",{type:"checkbox",checked:value,onchange:event=>this.change(()=>{this.model.options[key]=event.target.checked;if(key==="show_editor_sidebar")this.controlsOverride=null;})})]));
-      else opts.append(field(key,value,v=>this.change(()=>this.model.options[key]=v),"number",{step:key==="trail_length"?1:.25}));
+      else opts.append(field(key==="outside_margin"?"Outside-map margin (%)":key,value,v=>this.change(()=>{this.model.options[key]=v;if(key==="outside_margin")this.view=null;}),"number",{step:key==="trail_length"?1:.25}));
     }
+    opts.append(el("p",{class:"hint",text:"Outside-map margin is experimental and off by default. 100% searches from −100% to 200% on both axes. More cells may require a coarser resolution. Indoor walkable polygons do not exclude the outside margin; excluded regions still apply."}));
     opts.append(el("p",{class:"hint",text:"Viewer access is off by default. Enabling it allows signed-in users to view configured locations and referenced floor plans. Result sensors are disabled by default; enable only those you want HA to expose."}));aside.append(opts);
     const data=el("details",{},[el("summary",{text:"Import / export & advanced shapes"})]);
     data.append(button("Export configuration",()=>this.perform(async()=>download("bermuda-map.json",await command(this.hass,"export")))),
@@ -417,7 +419,7 @@ export class BermudaMapView extends HTMLElement {
     if(this.liveStatus)this.liveStatus.textContent=`Bermuda: ${this.live?.source_ok?"connected":"unavailable"} · ${this.live?.readings?.length??0} fresh readings · ${this.dirty?"unsaved edits":"saved"}`;
     if(this.targetStatus){this.targetStatus.replaceChildren();for(const target of this.model.targets){
       const p=this.live?.positions?.[target.id];this.targetStatus.append(el("div",{class:"item"},[
-        el("strong",{text:target.name}),el("div",{class:"quality",text:`${p?.status??"no_data"} · ${p?.area??"unknown area"} · ${p?.contributors??0} receivers · ${p?.age??"—"} s old`}),
+        el("strong",{text:target.name}),el("div",{class:"quality",text:`${p?.status??"no_data"}${p?.outside_map?" (outside map)":""} · ${p?.area??"unknown area"} · ${p?.contributors??0} receivers · ${p?.age??"—"} s old`}),
         el("div",{class:"quality",text:`Uncertainty: ${p?.uncertainty??"—"} m · RSSI residual: ${p?.residual_rms??"—"} dB`})]));}}
     if(this.calStatus)this.calStatus.textContent=JSON.stringify(this.live?.calibration??{hint:"No active session. Revert is available until integration reload."},null,2);
     if(this.matrix){

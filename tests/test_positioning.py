@@ -206,6 +206,42 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             schema.options({"show_sidebar": "false"})
 
+    def test_opt_in_outside_search_produces_negative_percent_coordinates(self):
+        data = model()
+        point = (-4.25, 5.25)
+        self.assertEqual(data["options"]["outside_margin"], 0)
+        baseline = p.PositionEngine().solve(
+            data, observations(data, point), 100, Event()
+        )["beacon-a"]
+        self.assertGreaterEqual(baseline["x"], 0)
+        data["options"]["outside_margin"] = 100
+        data["floors"][0]["walkable"] = [[[0, 0], [10, 0], [10, 10], [0, 10]]]
+        data = schema.validate_map(data)
+        result = p.PositionEngine().solve(
+            data, observations(data, point), 100, Event()
+        )["beacon-a"]
+        self.assertAlmostEqual(result["x"], point[0], delta=0.75)
+        self.assertAlmostEqual(result["y"], point[1], delta=0.75)
+        self.assertTrue(result["outside_map"])
+        self.assertLess(m.position_percent(result, data["floors"], "x"), 0)
+
+    def test_outside_margin_retains_grid_caps_and_excluded_regions(self):
+        data = model()
+        data["floors"][0]["width"] = 50
+        data["floors"][0]["height"] = 50
+        schema.validate_map(data)
+        data["options"]["outside_margin"] = 100
+        with self.assertRaises(ValueError):
+            schema.validate_map(data)
+        with self.assertRaises(ValueError):
+            schema.options({"outside_margin": 101})
+        floor = model()["floors"][0]
+        floor["walkable"] = [[[0, 0], [10, 0], [10, 10], [0, 10]]]
+        self.assertFalse(g.walkable((-2, 2), floor))
+        self.assertTrue(g.walkable((-2, 2), floor, allow_outside=True))
+        floor["excluded"] = [[[-3, 1], [-1, 1], [-1, 3], [-3, 3]]]
+        self.assertFalse(g.walkable((-2, 2), floor, allow_outside=True))
+
     def test_heldout_calibration_improves_synthetic_reference(self):
         truth = model()
         initial = deepcopy(truth)

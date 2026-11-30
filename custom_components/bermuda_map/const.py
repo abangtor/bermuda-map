@@ -1,6 +1,6 @@
 """Shared integration defaults and limits."""
 
-VERSION = "0.1.0-dev.3"
+VERSION = "0.1.0-dev.4"
 STATIC_URL = f"/bermuda_map_static/{VERSION}"
 DOMAIN = "bermuda_map"
 SOURCE_DOMAIN = "bermuda"
@@ -12,6 +12,7 @@ DEFAULT_OPTIONS = {
     "interval": 2.0,
     "entity_interval": 10.0,
     "resolution": 0.5,
+    "outside_margin": 0.0,
     "beacon_height": 1.0,
     "path_loss": 2.5,
     "reference_rssi": -65.0,

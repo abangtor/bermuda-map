@@ -1,5 +1,6 @@
 export const styles = `
 :host{display:block;height:100%;min-height:0;overflow:hidden;color:var(--primary-text-color,#e4e9f1);font:14px system-ui;background:var(--primary-background-color,#101b29)}
+:host([data-viewport-bound]){height:var(--bm-viewport-height,100%)!important;max-height:var(--bm-viewport-height,100%)!important;contain:size layout;min-width:0}
 *{box-sizing:border-box}button,input,select,textarea{font:inherit;color:inherit;background:var(--card-background-color,#1e2b3c);border:1px solid var(--divider-color,#40536a);border-radius:7px;padding:8px;min-height:36px}
 button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}button:hover{border-color:var(--primary-color,#3bc7c8)}button:disabled{opacity:.45;cursor:default}button.active{background:#176a72;color:white}.action-icon{display:block;flex:0 0 19px;width:19px;height:19px;pointer-events:none}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #53d6da}h2,h3{margin:8px 0}.panel{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}header{display:flex;flex-shrink:0;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--divider-color,#40536a)}header h2{font-size:20px;margin:0 auto 0 0}header>select{max-width:190px}

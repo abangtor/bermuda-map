@@ -41,7 +41,7 @@ frontend, or runtime lifecycle compatibility. Mark these unverified until the sm
 
 ## Development evidence
 
-Seventeen synthetic tests and one synthetic Chromium smoke pass. The browser check exercises
+Nineteen synthetic tests and one synthetic Chromium smoke pass. The browser check exercises
 panel/card rendering, pointer-driven wall drawing, save race/undo, navigation recovery, polygon editing, portable images and mobile viewport using a
 fake HA facade; it does NOT establish real HA authentication, lifecycle or browser delivery.
 Marketplace/HACS and Hassfest validators passed; see STATUS.md for linked runs.
@@ -82,3 +82,13 @@ unclamped negative/>100 values and stale/unknown rejection. The single synthetic
 smoke covers double-click and Enter finishing, duplicate endpoints, action icons, independent
 sidebar scrolling, preserved scroll through form redraws and mobile controls collapse.
 This is not a claim that dev.3 was deployed or that an actual HA viewer has rendered this update.
+
+## dev.4 regressions
+
+The prior browser smoke masked the reported scrolling bug by forcing the panel to `100vh`.
+Its harness now starts with an auto-height HA-like wrapper, a header and padding. It reproduced
+page overflow before the fix and passes after viewport binding. It also checks changing header
+height, a smaller explicitly bounded parent, mobile viewport resizing, reattachment and normal
+card sizing. This remains a synthetic frontend check, not delivery proof in the owner's browser.
+Two small solver checks cover opt-in negative-coordinate reconstruction and expanded-grid caps /
+excluded-region handling. The default zero-margin indoor behaviour is preserved.

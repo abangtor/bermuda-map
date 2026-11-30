@@ -27,4 +27,5 @@ Read docs/IMPLEMENTATION_PLAN.md and docs/ARCHITECTURE.md before coding.
 - Never enable HACS release-ZIP mode for branch-only development without actual published matching release assets. Verify the real download path, not just ZIP creation/Hassfest.
 - SVG child replacement can suppress native double-click events: retain pointer-pair completion and duplicate-endpoint protection, with the browser smoke regression.
 - Keep map SVG styles scoped separately from action-icon SVGs. Preserve details/open state and independent sidebar scroll when controls redraw.
-- X/Y percent outputs use the full floor frame without clamping; do not misrepresent floor-constrained inference as outside-map localization.
+- X/Y percent outputs use the full floor frame without clamping; outside-map inference is opt-in and must retain grid/exclusion limits and honest uncertainty.
+- Never mask standalone panel scroll regressions by forcing a `100vh` host in the browser fixture. Test auto-height/padded wrappers and header changes; do not change HA/body overflow globally.

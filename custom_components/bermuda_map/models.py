@@ -43,6 +43,7 @@ def current_position(position, *, elapsed, max_age, source_ok=True):
             uncertainty=None,
             trail=[],
             modes=[],
+            outside_map=None,
         )
     return result
 

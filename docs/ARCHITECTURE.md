@@ -20,7 +20,7 @@ custom_components/bermuda_map/
   bermuda_adapter.py models.py storage.py websocket.py http.py
   geometry.py positioning.py calibration.py sensor.py panel.py
   strings.json translations/en.json
-  frontend/panel.js card.js view.js renderer.js api.js styles.js drafts.js bundle.js icons.js
+  frontend/panel.js card.js view.js renderer.js api.js styles.js drafts.js bundle.js icons.js viewport.js
   brand/icon.png
 ```
 
@@ -214,3 +214,21 @@ Nonfinite, absent, stale or unknown-floor values return no coordinate. These out
 unit `%`, no device class imposing a range, and retain disabled-by-default location privacy.
 The solver's search remains floor-constrained; format support for negative/>100 coordinates
 must not be advertised as actual outside-floor localization.
+
+## dev.4 viewport sizing and off-map inference
+
+`viewport.js` bounds standalone panel height using its viewport-relative top, visual viewport,
+ancestor padding/borders and genuinely constrained container bounds. It must not infer a limit
+from an auto-height ancestor's used pixel height. Resize/scroll observation is RAF-coalesced,
+style writes are deduplicated, and all observation/listeners are removed on detach. Cards opt out;
+no body/document overflow style is changed. Test wrappers must not force `100vh` on the panel.
+
+`outside_margin` is a validated percentage in [0,100], default 0. Search bounds are
+`(-width*m,-height*m,width*(1+m),height*(1+m))`, where `m=outside_margin/100`.
+Grid validation, coarse scoring, cache keys, refinement and frontend fit view use those bounds.
+The map's own width/height, background transform and sensor coordinate frame do not change.
+Indoor walkable polygons apply inside the floor; the explicitly enabled outside margin is
+searchable unless excluded by an exclusion polygon. All candidate cells (inside + outside)
+share the existing per-floor 20,000-cell budget. `outside_map` identifies results outside the
+original frame and is cleared together with stale coordinates. No RF accuracy claim follows
+from synthetic reconstruction, and no-data/poor-geometry cases still do not invent a location.

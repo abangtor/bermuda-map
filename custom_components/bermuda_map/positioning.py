@@ -7,7 +7,7 @@ from dataclasses import replace
 from math import ceil, exp, hypot, log10, sqrt
 from statistics import median
 
-from .geometry import crossing, inside, spread, walkable
+from .geometry import crossing, inside, search_bounds, spread, walkable
 
 
 def prediction(point, scanner, floor, options, reference):
@@ -51,29 +51,31 @@ class PositionEngine:
         self.history = {}
         self.revision = None
 
-    def grid(self, floor, resolution):
-        nx = ceil(floor["width"] / resolution)
-        ny = ceil(floor["height"] / resolution)
+    def grid(self, floor, resolution, margin_percent=0):
+        x0, y0, x1, y1 = search_bounds(floor, margin_percent)
+        nx = ceil((x1 - x0) / resolution)
+        ny = ceil((y1 - y0) / resolution)
         if nx * ny > 20000:
-            raise ValueError("Floor exceeds grid limit")
-        return [
-            (
-                min((x + 0.5) * resolution, floor["width"]),
-                min((y + 0.5) * resolution, floor["height"]),
-            )
-            for y in range(ny)
-            for x in range(nx)
-            if walkable(
-                (
-                    min((x + 0.5) * resolution, floor["width"]),
-                    min((y + 0.5) * resolution, floor["height"]),
-                ),
-                floor,
-            )
-        ]
+            raise ValueError("Search exceeds grid limit")
+        points = []
+        for y in range(ny):
+            for x in range(nx):
+                point = (
+                    min(x0 + (x + 0.5) * resolution, x1),
+                    min(y0 + (y + 0.5) * resolution, y1),
+                )
+                if walkable(point, floor, allow_outside=margin_percent > 0):
+                    points.append(point)
+        return points
 
     def predictions(self, grid, scanner, floor, options, stop):
-        key = (self.revision, floor["id"], scanner["id"], options["resolution"])
+        key = (
+            self.revision,
+            floor["id"],
+            scanner["id"],
+            options["resolution"],
+            options.get("outside_margin", 0),
+        )
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
@@ -183,7 +185,9 @@ class PositionEngine:
                     replace(observation, rssi=median(value for _, value in window))
                 )
             obs = filtered
-            grid = self.grid(floor, options["resolution"])
+            grid = self.grid(
+                floor, options["resolution"], options.get("outside_margin", 0)
+            )
             if not grid:
                 base["status"] = "no_walkable_space"
                 results[target["id"]] = base
@@ -269,12 +273,15 @@ class PositionEngine:
                     for dx in (-1, 0, 1)
                     for dy in (-1, 0, 1)
                 ]
+                x0, y0, x1, y1 = search_bounds(floor, options.get("outside_margin", 0))
                 refined = [
                     p
                     for p in refined
-                    if 0 <= p[0] <= floor["width"]
-                    and 0 <= p[1] <= floor["height"]
-                    and walkable(p, floor)
+                    if x0 <= p[0] <= x1
+                    and y0 <= p[1] <= y1
+                    and walkable(
+                        p, floor, allow_outside=options.get("outside_margin", 0) > 0
+                    )
                 ]
 
                 def local_cost(p):
@@ -348,6 +355,14 @@ class PositionEngine:
             trail = trail[-limit:] if limit else []
             base.update(
                 status=status,
+                outside_map=(
+                    not (
+                        0 <= bestpoint[0] <= floor["width"]
+                        and 0 <= bestpoint[1] <= floor["height"]
+                    )
+                )
+                if enough
+                else None,
                 x=round(bestpoint[0], 2) if enough else None,
                 y=round(bestpoint[1], 2) if enough else None,
                 uncertainty=round(uncertainty, 2),

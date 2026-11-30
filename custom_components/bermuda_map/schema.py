@@ -5,6 +5,7 @@ from copy import deepcopy
 from math import ceil, isfinite
 
 from .const import DEFAULT_OPTIONS
+from .geometry import search_bounds
 
 
 def number(value, minimum=-10000, maximum=10000):
@@ -68,6 +69,7 @@ def options(data):
         "interval": (1, 30),
         "entity_interval": (2, 300),
         "resolution": (0.25, 2),
+        "outside_margin": (0, 100),
         "beacon_height": (0, 5),
         "path_loss": (1, 6),
         "reference_rssi": (-110, -20),
@@ -143,9 +145,12 @@ def validate_map(data):
         width = number(floor.get("width", 20), 1, 200)
         height = number(floor.get("height", 15), 1, 200)
         resolution = result["options"]["resolution"]
-        if ceil(width / resolution) * ceil(height / resolution) > 20000:
+        x0, y0, x1, y1 = search_bounds(
+            {"width": width, "height": height}, result["options"]["outside_margin"]
+        )
+        if ceil((x1 - x0) / resolution) * ceil((y1 - y0) / resolution) > 20000:
             raise ValueError(
-                "Floor exceeds 20,000 grid cells; increase resolution or reduce dimensions"
+                "Search exceeds 20,000 grid cells; increase resolution or reduce dimensions/outside margin"
             )
         out = {
             "id": fid,

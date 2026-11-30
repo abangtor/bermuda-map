@@ -7,15 +7,25 @@ export function svgNode(tag, attrs = {}, text) {
 }
 const points = ps => ps.map(p => p.join(",")).join(" ");
 const title = (node, label) => { node.append(svgNode("title", {}, label)); return node; };
+export function defaultView(model,floor){
+  const margin=(model.options.outside_margin??0)/100;
+  return [-floor.width*margin-.5,-floor.height*margin-.5,
+          floor.width*(1+2*margin)+1,floor.height*(1+2*margin)+1];
+}
 export function draw(svg, model, floor, live, config = {}) {
   svg.replaceChildren();
-  const view = config.view ?? [-.5, -.5, floor.width + 1, floor.height + 1];
+  const view = config.view ?? defaultView(model,floor);
   svg.setAttribute("viewBox", view.join(" ")); svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", `${floor.name} Bluetooth location map. Positions are approximate.`);
   const grid = svgNode("pattern", {id: "bm-grid", width: 1, height: 1, patternUnits: "userSpaceOnUse"});
   grid.append(svgNode("path", {d: "M 1 0 L 0 0 0 1", fill: "none", stroke: "#71839c", "stroke-opacity": .18, "stroke-width": .02}));
   const defs = svgNode("defs"); defs.append(grid); svg.append(defs);
   svg.append(svgNode("rect", {x: 0, y: 0, width: floor.width, height: floor.height, fill: "url(#bm-grid)", stroke: "#61758b", "stroke-width": .03}));
+  if(model.options.outside_margin>0){
+    const v=defaultView(model,floor);
+    svg.append(svgNode("rect",{x:v[0]+.5,y:v[1]+.5,width:v[2]-1,height:v[3]-1,
+      fill:"none",stroke:"#bc8fe0","stroke-width":.035,"stroke-dasharray":".2 .15","pointer-events":"none"}));
+  }
   const bg = floor.background;
   if (bg && config.image) svg.append(svgNode("image", {href: config.image, x: bg.x, y: bg.y,
     width: bg.width, height: bg.height, opacity: bg.opacity, preserveAspectRatio: "none"}));

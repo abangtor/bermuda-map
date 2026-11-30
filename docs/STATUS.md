@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.3
+# Implementation status — 0.1.0-dev.4
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -37,6 +37,23 @@ These checks did not invent coordinates, select targets, change the map, restart
 existing devices. The map is still empty; physical geometry must be supplied before location
 accuracy can be evaluated. Live household identifiers/layouts are not copied into this repository.
 
+## Viewport scroll repair and remaining work in dev.4
+
+- Reproduced dev.3 overflowing an auto-height/padded HA-like wrapper: a 900px viewport
+  contained a 1,396px panel. The old synthetic test forced `100vh`, masking the dependency.
+- Standalone editor now binds its height to the actual available viewport, subtracting ancestor
+  bottom padding/borders and respecting explicitly smaller containers. Resize/visual-viewport
+  observers update the bound and are cleaned up on detach. No global HA/body overflow hacks.
+- Browser regression no longer supplies a fixed parent/host height. It covers padded auto-height
+  wrappers, changed header height, an explicit smaller parent, sidebar scrolling at viewport
+  bounds, mobile resizing, navigation reattachment and dashboard-card sizing isolation.
+- Remaining percent-coordinate work: optional outside-map search margin (0–100%, default 0).
+  100% searches -100% through 200% of the floor frame; outside inference is real model scoring,
+  not percent conversion of invented coordinates. Exclusions and the 20,000-cell cap still apply.
+- Nineteen focused checks include synthetic negative-coordinate reconstruction and grid/exclusion
+  policy checks. Actual RF/outdoor accuracy is not established by these checks.
+- dev.4 is prepared for installation, not automatically applied to the owner's running HA.
+
 ## User-friendliness and coordinate outputs in dev.3
 
 - Double-click/double-tap completes walls and polygons, with duplicate-endpoint protection;
@@ -66,7 +83,7 @@ accuracy can be evaluated. Live household identifiers/layouts are not copied int
 
 ## Verified locally
 
-- [x] 17 focused synthetic adapter/geometry/solver/calibration/schema checks.
+- [x] 19 focused synthetic adapter/geometry/solver/calibration/schema checks.
 - [x] All Python parses; JSON/manifest/translation consistency checks pass.
 - [x] All bundled ES modules pass `node --check`.
 - [x] Focused Python lint (undefined names, import ordering and unused imports) passes.
@@ -91,8 +108,8 @@ and production release/catalog submission remain separate from these checks.
 
 ## Deliberate development limitations
 
-- X/Y percent conversion is not clipped, but the solver remains floor/walkable-constrained;
-  off-map inference is not enabled by this sensor-format change.
+- X/Y percent conversion is not clipped. Search is floor-constrained by default; experimental
+  outside margins are opt-in, bounded and subject to RSSI/calibration ambiguity.
 - The Bayesian grid model is approximate. UI uncertainty is model-derived, not a calibrated
   statistical accuracy guarantee. Material presets are guesses until calibration.
 - Cross-floor RF uses a shared per-level slab-loss model. Automatic selection requires

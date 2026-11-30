@@ -2,11 +2,11 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.3.** The backend and bundled frontend are implemented.
-> Seventeen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> **Development build: 0.1.0-dev.4.** The backend and bundled frontend are implemented.
+> Nineteen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
-> The dev.3 UI/sensor update has focused local checks but has not been deployed automatically.
+> The dev.4 viewport/off-map update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
@@ -19,13 +19,14 @@
 - Rooms linked to HA areas, walls/material presets, doors/openings, walkable/excluded polygons.
 - Icon-labelled tools, double-click/double-tap or Enter to finish drawing, touch pointer editing,
   draggable polygon vertices, undo/redo, coordinate forms and explicit save.
-- Fixed map viewport with independently scrolling controls, preserved control scroll position,
+- Viewport-bounded standalone panel (including auto-height HA wrappers), independently scrolling controls, preserved control scroll position,
   and a Show/Hide controls button on desktop and mobile.
 - Memory-only navigation draft recovery and portable map/background bundle import/export.
 - RSSI-domain wall-aware grid positioning, short trails, age/reliability weighting, robust errors,
   temporal movement prior, uncertainty and ambiguous/insufficient-geometry states.
 - Guided known-point calibration with whole-point holdouts; separate floor-loss fitting.
 - Multiple floors, explicit floor assignment, guarded automatic floor selection.
+- Optional bounded off-map inference, with actual negative/>100% X/Y estimates when enabled.
 - Live RSSI matrix, scanner freshness overlay, residual diagnostics, source recovery/Repairs.
 - Six optional output sensors per target: position/status, area, quality, uncertainty, **Position X (%)** and **Position Y (%)**.
 - Authenticated private image and location APIs; admin-only edits. Viewer sharing is opt-in.
@@ -108,7 +109,11 @@ In **Settings → Devices & services → Bermuda Map → Configure**, use:
 The map toolbar also has **Hide controls / Show controls** for a temporary per-view override.
 Hidden controls do not disable admin editing permissions. Sidebar scrolling is contained: the
 map, header and tools remain in place. Open sections and scroll position survive form edits.
-Changes saved through the integration options apply immediately on a running dev.3 backend.
+The standalone editor measures its available viewport height instead of relying on a parent's
+`height: 100%`. This avoids page growth in HA's auto-height/padded wrapper and adapts to header,
+window and mobile visual-viewport changes. Only the editor is bounded; dashboard cards keep
+normal sizing and the integration does not globally lock HA/body scrolling.
+Changes saved through the integration options apply immediately on the running backend.
 
 ## X/Y percentage position sensors
 
@@ -125,9 +130,20 @@ Each configured tracking target gains **Position X** and **Position Y**, in `%`:
 
 These are two separate HA sensors per tracked device. Like the other location outputs, they are
 **disabled by default** for privacy; enable the desired sensors on the target's HA device page.
-The coordinate conversion supports off-map inputs, but the present positioning engine searches
-only the configured floor/walkable geometry. This update does **not** manufacture outside-map
-estimates or add an outdoor localization mode.
+By default the positioning engine remains floor-constrained. For off-map inference, configure
+**Outside-map search margin (%)** (experimental) in integration options or Solver & privacy:
+
+- `0` (default) preserves existing indoor-only search.
+- `100` expands search to `[-100%, 200%]` on both axes, without changing the map origin/scale.
+- Smaller percentages create a smaller outside margin. The expanded grid is still capped at
+  20,000 cells per floor; increase the resolution value (coarser cells) if validation requires it.
+- Indoor walkable polygons constrain the indoor region; enabling the margin permits searching
+  outside the map frame. Explicit excluded regions remain excluded, including off-map ones.
+- Fit view includes the search margin and displays a dashed search boundary. Results carry
+  `outside_map` metadata. Out-of-map search still needs fresh signals and adequate scanner geometry.
+
+Off-map inference uses the same calibrated RSSI model, not GPS or a guaranteed outdoor tracker.
+It is opt-in because larger search spaces can increase ambiguity, compute work and calibration bias.
 
 ## Dashboard card
 

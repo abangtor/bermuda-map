@@ -36,7 +36,8 @@
           "floor_loss": "Floor loss per level (dB)",
           "floor_loss_calibrated": "Floor loss model calibrated",
           "show_sidebar": "Show Bermuda Map in the Home Assistant sidebar (including admins)",
-          "show_editor_sidebar": "Show map controls sidebar by default"
+          "show_editor_sidebar": "Show map controls sidebar by default",
+          "outside_margin": "Outside-map search margin (%) \u2014 experimental, 0 disables"
         }
       }
     },

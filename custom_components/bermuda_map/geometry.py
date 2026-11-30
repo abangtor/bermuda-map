@@ -66,10 +66,25 @@ def crossing(a, b, walls, *, movement=False):
     return False if movement else loss
 
 
-def walkable(p, floor):
+def search_bounds(floor, margin_percent=0):
+    """Search frame expands the map, never changes its percent-coordinate origin."""
+    margin = margin_percent / 100.0
     return (
-        not floor["walkable"] or any(inside(p, poly) for poly in floor["walkable"])
-    ) and not any(inside(p, poly) for poly in floor["excluded"])
+        -floor["width"] * margin,
+        -floor["height"] * margin,
+        floor["width"] * (1 + margin),
+        floor["height"] * (1 + margin),
+    )
+
+
+def walkable(p, floor, *, allow_outside=False):
+    outside = not (0 <= p[0] <= floor["width"] and 0 <= p[1] <= floor["height"])
+    allowed = (
+        (allow_outside and outside)
+        or not floor["walkable"]
+        or any(inside(p, poly) for poly in floor["walkable"])
+    )
+    return allowed and not any(inside(p, poly) for poly in floor["excluded"])
 
 
 def spread(scanners):
