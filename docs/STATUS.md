@@ -19,3 +19,14 @@
 - [ ] Public release and default-catalog submission/acceptance (separate authorization/review).
 
 No position engine or frontend is shipped yet. The foundation is not a usable mapping product.
+
+## Ordered implementation backlog
+
+- [W1](https://github.com/abangtor/bermuda-map/issues/1)
+- [W2](https://github.com/abangtor/bermuda-map/issues/2)
+- [W3](https://github.com/abangtor/bermuda-map/issues/3)
+- [W4](https://github.com/abangtor/bermuda-map/issues/4)
+- [W5](https://github.com/abangtor/bermuda-map/issues/5)
+- [W6](https://github.com/abangtor/bermuda-map/issues/6)
+
+All implementation issues are open; their order reflects dependencies.
