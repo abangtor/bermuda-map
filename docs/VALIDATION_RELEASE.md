@@ -41,7 +41,7 @@ frontend, or runtime lifecycle compatibility. Mark these unverified until the sm
 
 ## Development evidence
 
-Fourteen synthetic tests and one synthetic Chromium smoke pass. The browser check exercises
+Seventeen synthetic tests and one synthetic Chromium smoke pass. The browser check exercises
 panel/card rendering, pointer-driven wall drawing, save race/undo, navigation recovery, polygon editing, portable images and mobile viewport using a
 fake HA facade; it does NOT establish real HA authentication, lifecycle or browser delivery.
 Marketplace/HACS and Hassfest validators passed; see STATUS.md for linked runs.
@@ -74,3 +74,11 @@ work in actual HA. No current Bermuda Map runtime error was found in the inspect
 The map remains unconfigured: no fabricated coordinates, temporary tracking targets, device
 toggles or HA restart were introduced for these checks. Physical-map/browser/accuracy acceptance
 remains open. This is partial live acceptance, not a blanket production-readiness claim.
+
+## dev.3 targeted acceptance
+
+Focused checks cover panel visibility arguments (including admins), percent origin/extents,
+unclamped negative/>100 values and stale/unknown rejection. The single synthetic Chromium
+smoke covers double-click and Enter finishing, duplicate endpoints, action icons, independent
+sidebar scrolling, preserved scroll through form redraws and mobile controls collapse.
+This is not a claim that dev.3 was deployed or that an actual HA viewer has rendered this update.

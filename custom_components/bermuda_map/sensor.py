@@ -5,12 +5,15 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 
 from .const import DOMAIN
+from .models import position_percent
 
 OUTPUTS = {
     "position": "Position",
     "area": "Area",
     "quality": "Quality",
     "uncertainty": "Uncertainty",
+    "x_percent": "Position X",
+    "y_percent": "Position Y",
 }
 
 
@@ -55,6 +58,12 @@ class PositionSensor(SensorEntity):
             manufacturer="Bermuda Map",
             model="Indoor Bluetooth target",
         )
+        if kind in ("x_percent", "y_percent"):
+            self._attr_native_unit_of_measurement = "%"
+            self._attr_suggested_display_precision = 2
+            self._attr_icon = (
+                "mdi:axis-x-arrow" if kind == "x_percent" else "mdi:axis-y-arrow"
+            )
         if kind == "uncertainty":
             self._attr_native_unit_of_measurement = "m"
         self._attr_entity_category = (
@@ -69,13 +78,20 @@ class PositionSensor(SensorEntity):
 
     @property
     def available(self):
-        return self.runtime.source_ok and any(
+        target_exists = self.runtime.source_ok and any(
             t["id"] == self.target_id for t in self.runtime.model["targets"]
         )
+        if self.kind in ("x_percent", "y_percent"):
+            return target_exists and self.native_value is not None
+        return target_exists
 
     @property
     def native_value(self):
         position = self.runtime.position_for(self.target_id)
+        if self.kind in ("x_percent", "y_percent"):
+            return position_percent(
+                position, self.runtime.model["floors"], self.kind[0]
+            )
         return (
             position.get("status", "no_data")
             if self.kind == "position"
@@ -84,6 +100,15 @@ class PositionSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        if self.kind in ("x_percent", "y_percent"):
+            p = self.runtime.position_for(self.target_id)
+            return {
+                "floor_id": p.get("floor_id"),
+                "position_status": p.get("status"),
+                "axis": self.kind[0],
+                "origin": "top_left",
+                "map_revision": p.get("map_revision"),
+            }
         if self.kind != "position":
             return None
         p = self.runtime.position_for(self.target_id)

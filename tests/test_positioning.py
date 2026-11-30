@@ -166,6 +166,46 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             schema.options({"trail_length": 2.5})
 
+    def test_position_percentage_origin_extents_and_unclamped_values(self):
+        floors = [{"id": "test", "width": 20, "height": 10}]
+        for x, y, expected in (
+            (0, 0, (0, 0)),
+            (20, 10, (100, 100)),
+            (-20, -10, (-100, -100)),
+            (40, 20, (200, 200)),
+            (5, 7.5, (25, 75)),
+        ):
+            position = {"floor_id": "test", "status": "tracking", "x": x, "y": y}
+            self.assertEqual(
+                (
+                    m.position_percent(position, floors, "x"),
+                    m.position_percent(position, floors, "y"),
+                ),
+                expected,
+            )
+
+    def test_position_percentage_rejects_missing_or_stale_coordinates(self):
+        floors = [{"id": "test", "width": 20, "height": 10}]
+        self.assertIsNone(m.position_percent({}, floors, "x"))
+        self.assertIsNone(
+            m.position_percent(
+                {"floor_id": "test", "x": 0, "status": "stale"}, floors, "x"
+            )
+        )
+        self.assertIsNone(
+            m.position_percent({"floor_id": "other", "x": 5}, floors, "x")
+        )
+        self.assertIsNone(
+            m.position_percent({"floor_id": "test", "x": float("nan")}, floors, "x")
+        )
+        self.assertTrue(schema.options({})["show_sidebar"])
+        self.assertFalse(schema.options({"show_sidebar": False})["show_sidebar"])
+        self.assertFalse(
+            schema.options({"show_editor_sidebar": False})["show_editor_sidebar"]
+        )
+        with self.assertRaises(ValueError):
+            schema.options({"show_sidebar": "false"})
+
     def test_heldout_calibration_improves_synthetic_reference(self):
         truth = model()
         initial = deepcopy(truth)

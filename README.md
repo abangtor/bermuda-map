@@ -2,10 +2,11 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.2.** The backend and bundled frontend are implemented.
-> Fourteen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> **Development build: 0.1.0-dev.3.** The backend and bundled frontend are implemented.
+> Seventeen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
-> **Installed in actual HA: backend setup, Bermuda source connection, diagnostics and panel/bootstrap registration verified.**
+> **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
+> The dev.3 UI/sensor update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
@@ -16,14 +17,17 @@
 - Local PNG/JPEG/WebP background upload, real-world scale, pan/zoom, opacity and origin.
 - Scanner discovery, placement and dragging; editable x/y/height and radio correction.
 - Rooms linked to HA areas, walls/material presets, doors/openings, walkable/excluded polygons.
-- Touch pointer editing, draggable polygon vertices, undo/redo, coordinate forms and explicit save.
+- Icon-labelled tools, double-click/double-tap or Enter to finish drawing, touch pointer editing,
+  draggable polygon vertices, undo/redo, coordinate forms and explicit save.
+- Fixed map viewport with independently scrolling controls, preserved control scroll position,
+  and a Show/Hide controls button on desktop and mobile.
 - Memory-only navigation draft recovery and portable map/background bundle import/export.
 - RSSI-domain wall-aware grid positioning, short trails, age/reliability weighting, robust errors,
   temporal movement prior, uncertainty and ambiguous/insufficient-geometry states.
 - Guided known-point calibration with whole-point holdouts; separate floor-loss fitting.
 - Multiple floors, explicit floor assignment, guarded automatic floor selection.
 - Live RSSI matrix, scanner freshness overlay, residual diagnostics, source recovery/Repairs.
-- Four optional output sensors per target: position/status, area, quality, uncertainty.
+- Six optional output sensors per target: position/status, area, quality, uncertainty, **Position X (%)** and **Position Y (%)**.
 - Authenticated private image and location APIs; admin-only edits. Viewer sharing is opt-in.
 
 **No external server, App/add-on, MQTT broker, cloud account, CDN, npm build or extra card download.**
@@ -65,10 +69,10 @@ explicit acceptance even if you previously accepted the warning in your browser.
    their true separation in metres. Scaling changes the image transform, not scanner coordinates.
 3. Select discovered scanners and click their physical positions. Use **Select / move** to
    drag them or enter coordinates/installation height. Place at least three well-spaced scanners.
-4. Draw walls and press **Finish shape**. Select a wall to set material/effective loss and
+4. Draw walls and **double-click the endpoint**, press **Enter**, or use **Finish shape**. Select a wall to set material/effective loss and
    add openings. Opening start/end are fractions along the selected segment; movement
    passability and radio loss are separate.
-5. Draw rooms/walkable/excluded polygons, finish shapes, and optionally link rooms to HA areas.
+5. Draw rooms/walkable/excluded polygons (double-click or Enter to finish), and optionally link rooms to HA areas.
 6. Check the beacons to track and assign their known floors. **Save changes**.
 7. Inspect live positions and uncertainty. One/two receivers do not produce a fake precise dot.
 
@@ -91,6 +95,39 @@ they return unknown unless multiple floors have enough comparative receiver cove
 **Revert calibration** restores the previous map during the current integration session.
 The calibration buffer/undo snapshot is not persisted across integration reloads. Export the
 configuration before larger changes. Fitting reports errors, not a promise of real-world accuracy.
+
+## Sidebar and editor visibility
+
+In **Settings → Devices & services → Bermuda Map → Configure**, use:
+
+- **Show Bermuda Map in the Home Assistant sidebar (including admins)**: hide/show the HA
+  navigation entry for administrators and other authorized users alike. The `/bermuda-map`
+  route and bundled dashboard card remain available; this is visibility, not access control.
+- **Show map controls sidebar by default**: choose whether the map's controls start expanded.
+
+The map toolbar also has **Hide controls / Show controls** for a temporary per-view override.
+Hidden controls do not disable admin editing permissions. Sidebar scrolling is contained: the
+map, header and tools remain in place. Open sections and scroll position survive form edits.
+Changes saved through the integration options apply immediately on a running dev.3 backend.
+
+## X/Y percentage position sensors
+
+Each configured tracking target gains **Position X** and **Position Y**, in `%`:
+
+- `X = x / floor_width × 100`, positive to the right.
+- `Y = y / floor_height × 100`, positive downward.
+- `(0%, 0%)` is the map's top-left; `(100%, 100%)` is its bottom-right.
+- Conversion is deliberately **unclamped**: `(-100%, -100%)` represents one full map width/height
+  above-left; `(200%, 200%)` is one full width/height beyond the bottom-right.
+- The coordinate frame is the complete floor map, not the uploaded image's opacity/scale,
+  the pan/zoom viewport or any individual room. Automatic-floor targets use the inferred floor.
+- Missing, stale or unknown-floor positions are unavailable, not an invented `0%`.
+
+These are two separate HA sensors per tracked device. Like the other location outputs, they are
+**disabled by default** for privacy; enable the desired sensors on the target's HA device page.
+The coordinate conversion supports off-map inputs, but the present positioning engine searches
+only the configured floor/walkable geometry. This update does **not** manufacture outside-map
+estimates or add an outdoor localization mode.
 
 ## Dashboard card
 

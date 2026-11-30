@@ -19,6 +19,7 @@ from .bermuda_adapter import UnsupportedSource, snapshot, validate_source
 from .calibration import fit, fit_floor_model
 from .const import CONF_SOURCE_ENTRY, DOMAIN
 from .models import SourceSnapshot, current_position
+from .panel import async_update_panel
 from .positioning import PositionEngine
 from .storage import MapStorage
 
@@ -323,7 +324,10 @@ class Runtime:
                         )
             if self.closed:
                 raise ValueError("Bermuda Map is unloading; retry after reload")
+            previous_sidebar = self.model["options"].get("show_sidebar", True)
             model = await self.storage.save(validated, expected)
+            if previous_sidebar != model["options"]["show_sidebar"]:
+                async_update_panel(self.hass, model["options"]["show_sidebar"])
             self.generation += 1
             self.stop.set()
             self.positions = {}

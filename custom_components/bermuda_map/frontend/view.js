@@ -13,13 +13,14 @@ export class BermudaMapView extends HTMLElement {
     this.images=new Map();this.loadingImages=new Set();this.draft=[];this.undoStack=[];this.redoStack=[];
     this.dirty=false;this.snap=true;this.selected=null;this.view=null;this.error="";this.retry=null;
     this.editGeneration=0;this.saving=false;this.recoveryDraft=null;
+    this.controlsOverride=null;this.sidebarState=null;this.finishingDraft=false;this.lastDrawingClick=null;
     this.authGeneration=0;this.beforeUnload=event=>{if(this.dirty){event.preventDefault();event.returnValue="";}};
   }
   set hass(value){
     const changed=this._hass?.user?.id!==value?.user?.id;
     if(changed&&this._hass)forgetDraft(this._hass.connection);
     this._hass=value;
-    if(changed){this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;this.clearImages();this.render();}
+    if(changed){this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;this.controlsOverride=null;this.sidebarState=null;this.clearImages();this.render();}
     if(this.isConnected&&!this.data&&!this.connecting)this.connect();
   }
   get hass(){return this._hass;}
@@ -110,25 +111,59 @@ export class BermudaMapView extends HTMLElement {
     if(v[2]*factor<1||v[2]*factor>1000)return;
     this.view=[p[0]-(p[0]-v[0])*factor,p[1]-(p[1]-v[1])*factor,v[2]*factor,v[3]*factor];this.drawMap();
   }
-  setTool(tool){this.tool=tool;this.draft=[];this.selected=null;this.render();}
+  setTool(tool){this.lastDrawingClick=null;this.tool=tool;this.draft=[];this.selected=null;this.render();}
+  get controlsVisible(){return !this.readOnly&&(this.controlsOverride??this.model?.options.show_editor_sidebar??true);}
+  captureSidebar(){
+    if(!this.aside?.isConnected)return this.sidebarState;
+    return {scroll:this.aside.scrollTop,open:Object.fromEntries([...this.aside.querySelectorAll("details")].map(d=>[d.querySelector("summary")?.textContent,d.open]))};
+  }
+  restoreSidebar(state){
+    if(!this.aside||!state)return;
+    for(const detail of this.aside.querySelectorAll("details")){
+      const key=detail.querySelector("summary")?.textContent;if(Object.hasOwn(state.open,key))detail.open=state.open[key];
+    }
+    this.aside.scrollTop=state.scroll;
+  }
   async finishDraft(){
-    const ps=clone(this.draft);const tool=this.tool;
-    if(tool==="wall"&&ps.length>=2){
-      this.change(()=>this.floor.walls.push({id:uid(),points:ps,material:"drywall",loss:3,thickness:.15,openings:[]}));
-    }else if(["room","walkable","excluded"].includes(tool)&&ps.length>=3){
+    if(this.finishingDraft||!this.admin)return;
+    const ps=clone(this.draft),tool=this.tool;
+    const minimum=tool==="wall"?2:3;
+    if(!["wall","room","walkable","excluded"].includes(tool))return;
+    if(ps.length<minimum){this.notice=`Add at least ${minimum} different points, then double-click or press Enter.`;this.render();return;}
+    this.finishingDraft=true;const authGeneration=this.authGeneration;
+    try{
       let name="";if(tool==="room"){name=await this.ask("Room name","Room");if(name===null)return;}
-      this.change(()=>{if(tool==="room")this.floor.rooms.push({id:uid(),name,area_id:"",points:ps});else this.floor[tool].push(ps);});
-    }else{this.notice="Add at least two wall points or three polygon points.";this.render();return;}
-    this.draft=[];this.render();
+      if(authGeneration!==this.authGeneration||!this.admin)return;
+      this.change(()=>{
+        if(tool==="wall")this.floor.walls.push({id:uid(),points:ps,material:"drywall",loss:3,thickness:.15,openings:[]});
+        else if(tool==="room")this.floor.rooms.push({id:uid(),name,area_id:"",points:ps});
+        else this.floor[tool].push(ps);
+      });
+      this.lastDrawingClick=null;this.draft=[];this.render();
+    }finally{this.finishingDraft=false;}
+  }
+  doubleClick(event){
+    if(!this.admin||this.finishingDraft||!this.draft.length||!["wall","room","walkable","excluded"].includes(this.tool))return;
+    event.preventDefault();event.stopPropagation();
+    // A native double-click contains two pointer-up events. Keep its endpoint only once,
+    // including slight pointer jitter when grid snapping is disabled.
+    if(this.lastDraftPointAdded&&this.draft.length>1){
+      const a=new DOMPoint(...this.draft.at(-2)).matrixTransform(this.svg.getScreenCTM());
+      const b=new DOMPoint(...this.draft.at(-1)).matrixTransform(this.svg.getScreenCTM());
+      if(Math.hypot(a.x-b.x,a.y-b.y)<=6)this.draft.pop();
+    }
+    this.perform(()=>this.finishDraft());
   }
   render(){
+    this.sidebarState=this.captureSidebar();
     const root=this.shadowRoot;root.replaceChildren(el("style",{text:styles}));
     if(!this.model||!this.data){root.append(el("div",{class:"empty",text:this.error||"Connecting to Bermuda Map…"}));return;}
     const shell=el("div",{class:this.readOnly?"card":"panel"});
     const floorSelect=select(this.model.floors.map(f=>[f.id,f.name]),this.floor.id,value=>{this.floorId=value;this.view=null;this.draft=[];this.selected=null;this.render();});
     const header=el("header",{},[el("h2",{text:this.config?.title??"Bermuda Map"}),floorSelect]);
     if(!this.readOnly){
-      header.append(button("☰",()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true})),{"aria-label":"Toggle Home Assistant menu"}));
+      header.append(button("Menu",()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true})),{"aria-label":"Toggle Home Assistant menu"}));
+      header.append(button(this.controlsVisible?"Hide controls":"Show controls",()=>{this.controlsOverride=!this.controlsVisible;this.render();},{"aria-expanded":String(this.controlsVisible)}));
       if(this.admin)header.append(button(this.saving?"Saving…":this.dirty?"Save changes *":"Saved",()=>this.perform(()=>this.save()),{disabled:!this.dirty||this.saving}),
         button("Reload",()=>this.perform(async()=>{if(!this.dirty||await this.confirm("Discard unsaved edits?")){this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;forgetDraft(this.hass.connection);await this.refresh();}}),{disabled:this.saving}));
     }
@@ -145,23 +180,29 @@ export class BermudaMapView extends HTMLElement {
     const tools=el("div",{class:"toolbar"},[button("+",()=>this.zoom(.8),{"aria-label":"Zoom in"}),button("−",()=>this.zoom(1.25),{"aria-label":"Zoom out"}),button("Fit",()=>this.resetView())]);
     if(this.admin){
       for(const [tool,label] of [["pan","Pan"],["select","Select / move"],["scanner","Place scanner"],["wall","Wall"],["room","Room"],["walkable","Walkable"],["excluded","Exclude"],["scale","Scale image"],["calibrate","Calibration point"]])
-        tools.append(button(label,()=>this.setTool(tool),{class:this.tool===tool?"active":""}));
+        tools.append(button(label,()=>this.setTool(tool),{class:this.tool===tool?"active":"",icon:tool,"aria-pressed":String(this.tool===tool)}));
       tools.append(this.finishButton=button("Finish shape",()=>this.perform(()=>this.finishDraft()),{disabled:!this.draft.length}),
         button("Undo",()=>this.history("undo"),{disabled:!this.undoStack.length}),
         button("Redo",()=>this.history("redo"),{disabled:!this.redoStack.length}),
         el("label",{},[el("input",{type:"checkbox",checked:this.snap,onchange:event=>{this.snap=event.target.checked;}}),el("span",{text:"Snap .25 m"})]));
     }
-    if(!this.readOnly)shell.append(tools);
-    const canvas=el("div",{class:"canvas"});this.svg=svgNode("svg",{tabindex:"0"});canvas.append(this.svg);
+    if(!this.readOnly){
+
+      shell.append(tools);
+      if(this.admin)shell.append(el("p",{class:"draw-hint",text:["wall","room","walkable","excluded"].includes(this.tool)?"Click to add points · Double-click or Enter to finish · Esc to cancel":"Drag to pan or move · Wheel / + / − to zoom · Hide controls for a larger map"}));
+    }
+    const canvas=el("div",{class:"canvas"});this.svg=svgNode("svg",{tabindex:"0",class:"map-svg"});canvas.append(this.svg);
     this.svg.addEventListener("wheel",event=>{event.preventDefault();this.zoom(event.deltaY>0?1.1:.9,worldPoint(this.svg,event));},{passive:false});
+    this.svg.addEventListener("dblclick",event=>this.doubleClick(event));
     this.svg.addEventListener("pointerdown",event=>this.pointerDown(event));
     this.svg.addEventListener("pointermove",event=>this.pointerMove(event));
     this.svg.addEventListener("pointerup",event=>this.perform(()=>this.pointerUp(event)));
     this.svg.addEventListener("pointercancel",()=>{this.drag=null;});
-    this.svg.addEventListener("keydown",event=>{if(event.key==="Escape"){this.draft=[];this.selected=null;this.render();}});
-    const layout=el("div",{class:"layout"},[canvas]);
-    if(!this.readOnly){this.aside=el("aside");this.buildAside();layout.append(this.aside);}
-    shell.append(layout);root.append(shell);this.drawMap();this.updateLive();
+    this.svg.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();this.perform(()=>this.finishDraft());}if(event.key==="Escape"){this.draft=[];this.selected=null;this.render();}});
+    const layout=el("div",{class:this.controlsVisible?"layout":"layout controls-hidden"},[canvas]);
+    if(this.controlsVisible){this.aside=el("aside",{"aria-label":"Map controls"});this.buildAside();layout.append(this.aside);}
+    else {this.aside=null;this.liveStatus=null;this.targetStatus=null;this.matrix=null;this.calStatus=null;}
+    shell.append(layout);root.append(shell);this.restoreSidebar(this.sidebarState);this.drawMap();this.updateLive();
   }
   drawMap(){
     if(!this.svg||!this.floor)return;
@@ -208,7 +249,18 @@ export class BermudaMapView extends HTMLElement {
       this.rememberDraft();this.render();}return;}
     if(!this.admin)return;
     const p=this.point(event);
-    if(["wall","room","walkable","excluded"].includes(this.tool)){this.draft.push(p);this.drawMap();if(this.finishButton)this.finishButton.disabled=false;return;}
+    if(["wall","room","walkable","excluded"].includes(this.tool)){
+      // SVG redraws can replace the browser's native click target. Recognize the
+      // pointer pair as well, so mouse double-click and touch double-tap are reliable.
+      const previous=this.lastDrawingClick;
+      const isDouble=previous&&previous.tool===this.tool&&event.timeStamp-previous.time<500&&
+        Math.hypot(event.clientX-previous.x,event.clientY-previous.y)<=6;
+      if(isDouble){this.lastDrawingClick=null;await this.finishDraft();return;}
+      this.lastDrawingClick={tool:this.tool,time:event.timeStamp,x:event.clientX,y:event.clientY};
+      const last=this.draft.at(-1);this.lastDraftPointAdded=!last||Math.hypot(p[0]-last[0],p[1]-last[1])>1e-8;
+      if(this.lastDraftPointAdded)this.draft.push(p);
+      this.drawMap();if(this.finishButton)this.finishButton.disabled=this.draft.length<(this.tool==="wall"?2:3);return;
+    }
     if(this.tool==="scanner"){
       const id=this.scannerChoice??this.data.discovered.scanners.find(s=>!this.model.scanners.some(x=>x.id===s.id))?.id;
       if(!id)throw new Error("Choose an unplaced scanner in the sidebar");
@@ -241,10 +293,10 @@ export class BermudaMapView extends HTMLElement {
       this.floor[kind==="wall"?"walls":"rooms"].find(item=>item.id===id);
   }
   buildAside(){
-    if(!this.aside)return;const aside=this.aside;aside.replaceChildren();
+    if(!this.aside)return;const state=this.captureSidebar();const aside=this.aside;aside.replaceChildren();
     aside.append(el("p",{class:"hint",text:"Approximate Bluetooth positions—not GPS. Dashed circles show model uncertainty, not a calibrated accuracy guarantee."}));
     this.liveStatus=el("div",{class:"status"});this.targetStatus=el("div",{class:"list"});aside.append(this.liveStatus,this.targetStatus);
-    if(!this.admin){this.updateLive();return;}
+    if(!this.admin){this.updateLive();this.restoreSidebar(state);return;}
     const settings=el("details",{open:""},[el("summary",{text:"Floor & background"})]);
     settings.append(field("Name",this.floor.name,v=>this.change(()=>this.floor.name=v)),
       field("Width m",this.floor.width,v=>this.change(()=>this.floor.width=v),"number",{min:1,max:200,step:.5}),
@@ -303,7 +355,7 @@ export class BermudaMapView extends HTMLElement {
     this.calStatus=el("pre",{class:"hint"});cal.append(this.calStatus);aside.append(cal);
     const opts=el("details",{},[el("summary",{text:"Solver & privacy"})]);
     for(const [key,value]of Object.entries(this.model.options)){
-      if(typeof value==="boolean")opts.append(el("label",{class:"field"},[el("span",{text:key}),el("input",{type:"checkbox",checked:value,onchange:event=>this.change(()=>this.model.options[key]=event.target.checked)})]));
+      if(typeof value==="boolean")opts.append(el("label",{class:"field"},[el("span",{text:({allow_viewers:"Allow signed-in viewers",show_sidebar:"Show in HA sidebar (including admins)",show_editor_sidebar:"Show controls sidebar by default",floor_loss_calibrated:"Floor loss calibrated"})[key]??key}),el("input",{type:"checkbox",checked:value,onchange:event=>this.change(()=>{this.model.options[key]=event.target.checked;if(key==="show_editor_sidebar")this.controlsOverride=null;})})]));
       else opts.append(field(key,value,v=>this.change(()=>this.model.options[key]=v),"number",{step:key==="trail_length"?1:.25}));
     }
     opts.append(el("p",{class:"hint",text:"Viewer access is off by default. Enabling it allows signed-in users to view configured locations and referenced floor plans. Result sensors are disabled by default; enable only those you want HA to expose."}));aside.append(opts);
@@ -328,7 +380,7 @@ export class BermudaMapView extends HTMLElement {
       const valid=await command(this.hass,"import",{map:candidate,apply:false});this.change(()=>this.model=valid);
     })));aside.append(data);
     const matrix=el("details",{},[el("summary",{text:"Live RSSI matrix"})]);this.matrix=el("div",{class:"matrix"});matrix.append(this.matrix);aside.append(matrix);
-    this.updateLive();
+    this.updateLive();this.restoreSidebar(state);
   }
   buildSelection(aside){
     const item=this.selectedObject();if(!item)return;

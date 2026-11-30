@@ -12,7 +12,6 @@
     "bermuda",
     "frontend",
     "http",
-    "panel_custom",
     "websocket_api"
   ],
   "documentation": "https://github.com/abangtor/bermuda-map",
@@ -21,5 +20,5 @@
   "issue_tracker": "https://github.com/abangtor/bermuda-map/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1.0-dev.2"
+  "version": "0.1.0-dev.3"
 }

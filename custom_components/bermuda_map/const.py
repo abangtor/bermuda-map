@@ -1,6 +1,6 @@
 """Shared integration defaults and limits."""
 
-VERSION = "0.1.0-dev.2"
+VERSION = "0.1.0-dev.3"
 STATIC_URL = f"/bermuda_map_static/{VERSION}"
 DOMAIN = "bermuda_map"
 SOURCE_DOMAIN = "bermuda"
@@ -19,6 +19,8 @@ DEFAULT_OPTIONS = {
     "max_speed": 2.0,
     "trail_length": 60,
     "allow_viewers": False,
+    "show_sidebar": True,
+    "show_editor_sidebar": True,
     "floor_loss": 12.0,
     "floor_loss_calibrated": False,
 }

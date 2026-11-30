@@ -1,3 +1,4 @@
+import {actionIcon, iconForLabel} from "./icons.js";
 export const clone = value => structuredClone(value);
 export async function command(hass, action, data = {}) {
   return hass.callWS({type: "bermuda_map/command", action, data});
@@ -34,7 +35,12 @@ export function el(tag, attrs = {}, children = []) {
   for (const child of children) node.append(child);
   return node;
 }
-export function button(text, action, attrs = {}) { return el("button", {text, onclick: action, ...attrs}); }
+export function button(text, action, attrs = {}) {
+  const {icon:iconName,...rest}=attrs;
+  const node=el("button",{onclick:action,title:text,...rest});
+  const icon=actionIcon(iconName??iconForLabel(text));if(icon)node.append(icon);
+  node.append(el("span",{text}));return node;
+}
 export function select(options, value, change) {
   const node = el("select", {onchange: event => change(event.target.value)});
   for (const option of options) {

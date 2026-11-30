@@ -45,11 +45,23 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.equal(await panel.locator('svg [data-kind="scanner"]').count(),3);
     assert.equal(await panel.locator('svg [data-kind="target"]').count(),1);
     await panel.getByRole('button',{name:'Wall',exact:true}).click();
-    async function clickWorld(x,y){const point=await panel.locator('svg').evaluate((svg,[x,y])=>{
-      const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);await page.mouse.click(point.x,point.y);}
-    await clickWorld(2,2);await clickWorld(7,2);
-    assert.equal(await panel.evaluate(p=>p.draft.length),2);
-    await panel.getByRole('button',{name:'Finish shape',exact:true}).click();
+    async function clickWorld(x,y,double=false){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
+      const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);if(double)await page.mouse.dblclick(point.x,point.y);else await page.mouse.click(point.x,point.y);}
+    await clickWorld(2,2);await clickWorld(7,2,true);
+    assert.equal(await panel.evaluate(p=>p.draft.length),0);
+    assert.equal(await panel.evaluate(p=>p.floor.walls[0].points.length),2);
+    assert.ok(await panel.getByRole('button',{name:'Wall',exact:true}).locator('svg.action-icon').count());
+    // Separate settings scrollport must never drag the map or the containing page away.
+    const mapTop=await panel.locator('svg.map-svg').evaluate(svg=>svg.getBoundingClientRect().top);
+    await panel.locator('aside').evaluate(aside=>{aside.scrollTop=350;});
+    await panel.evaluate(p=>p.change(()=>p.floor.name='Scroll test'));
+    assert.ok(await panel.locator('aside').evaluate(aside=>aside.scrollTop)>=300);
+    const side=await panel.locator('aside').boundingBox();
+    await page.mouse.move(side.x+side.width/2,side.y+side.height/2);await page.mouse.wheel(0,500);
+    assert.equal(await panel.locator('svg.map-svg').evaluate(svg=>svg.getBoundingClientRect().top),mapTop);
+    assert.equal(await page.evaluate(()=>document.scrollingElement.scrollTop),0);
+    // Restore this temporary edit so the existing save/undo assertions retain their meaning.
+    await panel.evaluate(p=>{p.model.floors[0].name='Synthetic floor';p.undoStack.pop();});
     assert.equal(await panel.evaluate(p=>p.error), "");
     assert.equal(await panel.evaluate(p=>p.model.floors[0].walls.length),1);
     await panel.getByRole('button',{name:'Save changes *',exact:true}).click();
@@ -80,14 +92,14 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await panel.getByRole('button',{name:'Saved',exact:true}).waitFor();
     await panel.getByRole('button',{name:'Exclude',exact:true}).click();
     for(const point of [[2,4],[4,4],[4,6]])await clickWorld(...point);
-    await panel.getByRole('button',{name:'Finish shape',exact:true}).click();
+    await panel.locator('svg.map-svg').focus();await page.keyboard.press('Enter');
     await panel.getByRole('button',{name:'Select / move',exact:true}).click();
     await clickWorld(3.5,4.5);
     assert.equal(await panel.locator('svg [data-kind="excluded"][data-vertex]').count(),3);
     const vertex=panel.locator('svg [data-kind="excluded"][data-vertex="0"]');
     const handle=await vertex.boundingBox();
     await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();
-    const moved=await panel.locator('svg').evaluate(svg=>{const p=new DOMPoint(1.75,3.75).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};});
+    const moved=await panel.locator('svg.map-svg').evaluate(svg=>{const p=new DOMPoint(1.75,3.75).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};});
     await page.mouse.move(moved.x,moved.y);await page.mouse.up();
     assert.deepEqual(await panel.evaluate(p=>p.floor.excluded[0][0]),[1.75,3.75]);
     await panel.getByRole('button',{name:'Delete selected',exact:true}).click();
@@ -103,13 +115,20 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     });
     assert.equal(portable.count,1);assert.equal(portable.uploads,1);assert.notEqual(portable.newId,portable.old);
     await page.setViewportSize({width:390,height:844});
-    assert.equal(await panel.locator('svg').isVisible(),true);
+    assert.equal(await panel.locator('svg.map-svg').isVisible(),true);
+    await panel.getByRole('button',{name:'Hide controls',exact:true}).click();
+    assert.equal(await panel.locator('aside').count(),0);
+    const expanded=await panel.locator('svg.map-svg').boundingBox();
+    await panel.getByRole('button',{name:'Show controls',exact:true}).click();
+    const compact=await panel.locator('svg.map-svg').boundingBox();
+    assert.ok(expanded.height>compact.height);
+    assert.equal(await page.evaluate(()=>document.scrollingElement.scrollHeight<=window.innerHeight+1),true);
     await page.evaluate(()=>{
       const card=document.createElement('bermuda-map-card');card.setConfig({title:'Synthetic card'});card.hass=window.fakeHass;document.body.append(card);
     });
     const card=page.locator('bermuda-map-card');await card.getByRole('heading',{name:'Synthetic card'}).waitFor();
     assert.equal(await card.getByRole('button',{name:'Wall',exact:true}).count(),0);
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, mobile layout. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, double-click/Enter finish, independent scrolling, icons, collapsible controls, mobile layout. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

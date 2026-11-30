@@ -25,3 +25,6 @@ Read docs/IMPLEMENTATION_PLAN.md and docs/ARCHITECTURE.md before coding.
 - Position freshness must be rechecked at delivery time, including solver queue/execution delays; never stamp worker completion as a fresh radio observation.
 - Keep server revision separate from undo history and preserve edits made while Save is pending. Draft recovery must remain memory-only and user/config-entry scoped.
 - Never enable HACS release-ZIP mode for branch-only development without actual published matching release assets. Verify the real download path, not just ZIP creation/Hassfest.
+- SVG child replacement can suppress native double-click events: retain pointer-pair completion and duplicate-endpoint protection, with the browser smoke regression.
+- Keep map SVG styles scoped separately from action-icon SVGs. Preserve details/open state and independent sidebar scroll when controls redraw.
+- X/Y percent outputs use the full floor frame without clamping; do not misrepresent floor-constrained inference as outside-map localization.

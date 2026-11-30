@@ -18,9 +18,9 @@ Implemented module layout:
 custom_components/bermuda_map/
   __init__.py const.py manifest.json config_flow.py diagnostics.py
   bermuda_adapter.py models.py storage.py websocket.py http.py
-  geometry.py positioning.py calibration.py sensor.py
+  geometry.py positioning.py calibration.py sensor.py panel.py
   strings.json translations/en.json
-  frontend/panel.js card.js view.js renderer.js api.js styles.js drafts.js bundle.js
+  frontend/panel.js card.js view.js renderer.js api.js styles.js drafts.js bundle.js icons.js
   brand/icon.png
 ```
 
@@ -185,10 +185,32 @@ only after admin confirmation and is reversible to the previous coefficient set.
 
 ## Entity and recorder policy
 
-Four optional outputs/target: position/status with x/y/floor attributes, area, quality,
-uncertainty. No source-matrix entities; raw RSSI is websocket-only. Stable unique IDs derive from
+Six optional outputs/target: position/status with x/y/floor attributes, area, quality,
+uncertainty, X percent and Y percent. No source-matrix entities; raw RSSI is websocket-only. Stable unique IDs derive from
 integration ID + logical target ID + output type. Register source linkage without exposing raw
 MACs in default diagnostics. Coordinates are not GPS and must not be stuffed into a map tracker.
 Only update on meaningful changes / configurable intervals; avoid unbounded trail attributes.
 Location entity access follows HA entity permissions; default creation/enablement must not leak
 restricted location data to voice assistants or dashboards unintentionally.
+
+## dev.3 editor and coordinate-output contract
+
+`show_sidebar` and `show_editor_sidebar` are validated boolean map/integration options, default
+true. HA options and map settings use the same store. The public frontend panel registration
+sets `show_in_sidebar` explicitly (no admin exception), preserving the direct route and its
+backend authorization policy. The editor's local Show/Hide controls override is view-local.
+
+The panel is a bounded flex/grid layout; only its toolbar and controls have scrollports.
+The shared renderer's map SVG has its own class so bundled action SVG icons do not inherit
+map sizing or touch behaviour. Details/open state and sidebar scroll survive full control redraws.
+
+Double-click completion also recognizes a pointer pair because replacing SVG children can
+suppress native dblclick dispatch. Consecutive duplicate endpoints are ignored; native-handler
+fallback handles small pointer jitter, and concurrent finish dialogs are guarded.
+
+`x_percent` / `y_percent` use the actual position's floor ID. `100*x/width`, `100*y/height`,
+rounded to two decimal places; no 0–100 clamp, no [-100,200] rescaling, no browser-viewport dependence.
+Nonfinite, absent, stale or unknown-floor values return no coordinate. These outputs use native
+unit `%`, no device class imposing a range, and retain disabled-by-default location privacy.
+The solver's search remains floor-constrained; format support for negative/>100 coordinates
+must not be advertised as actual outside-floor localization.

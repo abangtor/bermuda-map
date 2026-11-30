@@ -77,9 +77,14 @@ def options(data):
         "floor_loss": (0, 40),
     }
     for key, value in data.items():
-        if key in ("allow_viewers", "floor_loss_calibrated"):
+        if key in (
+            "allow_viewers",
+            "floor_loss_calibrated",
+            "show_sidebar",
+            "show_editor_sidebar",
+        ):
             if not isinstance(value, bool):
-                raise ValueError("Viewer access must be true/false")
+                raise ValueError(f"{key} must be true/false")
             result[key] = value
         else:
             result[key] = number(value, *bounds[key])

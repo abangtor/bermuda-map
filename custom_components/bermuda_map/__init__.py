@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from awesomeversion import AwesomeVersion
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
@@ -14,6 +14,7 @@ from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN, PLATFORMS, SOURCE_DOMAIN, STATIC_URL, VERSION
 from .http import AssetsView
+from .panel import async_update_panel
 from .runtime import Runtime
 from .websocket import register
 
@@ -67,16 +68,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.data[f"{DOMAIN}_registered"] = True
         frontend.add_extra_js_url(hass, f"{STATIC_URL}/card.js")
         card_registered = True
-        await panel_custom.async_register_panel(
-            hass,
-            frontend_url_path="bermuda-map",
-            webcomponent_name="bermuda-map-panel",
-            sidebar_title="Bermuda Map",
-            sidebar_icon="mdi:floor-plan",
-            module_url=f"{STATIC_URL}/panel.js",
-            embed_iframe=False,
-            require_admin=False,
-        )
+        async_update_panel(hass, runtime.model["options"]["show_sidebar"])
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except Exception:
         await runtime.close()

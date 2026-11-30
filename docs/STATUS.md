@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.2
+# Implementation status — 0.1.0-dev.3
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -22,7 +22,7 @@ uses repository-archive downloads, with a focused regression guard. The correcte
 now been installed and its config entry verified loaded in actual HA; passing Hassfest alone
 was not sufficient evidence of installability.
 
-## Actual HA backend checks
+## Actual HA backend checks (prior dev.2 build)
 
 - [x] Corrected development branch installed and a config entry is loaded.
 - [x] Running integration version `0.1.0-dev.2`; supported Bermuda `0.8.7` source reports healthy.
@@ -37,6 +37,23 @@ These checks did not invent coordinates, select targets, change the map, restart
 existing devices. The map is still empty; physical geometry must be supplied before location
 accuracy can be evaluated. Live household identifiers/layouts are not copied into this repository.
 
+## User-friendliness and coordinate outputs in dev.3
+
+- Double-click/double-tap completes walls and polygons, with duplicate-endpoint protection;
+  Enter also finishes and Escape cancels. Button completion remains available.
+- Icon-labelled actions and contextual drawing hints; no external icon font or frontend package.
+- Map/header/toolbar remain within the panel; controls have their own scrollport on desktop/mobile.
+  Open control sections and scroll position survive edits. Controls can be collapsed.
+- Integration options hide the HA sidebar entry for admins as well as other users, without
+  removing the direct route/card, and choose the editor-controls sidebar default.
+- Separate Position X/Y percentage sensors per tracking target, unclamped coordinate conversion,
+  stale/unknown rejection, and origin/floor metadata. Disabled by default like existing outputs.
+- Seventeen focused checks include coordinate-frame/extents and panel visibility contract tests.
+  The existing single browser smoke now checks double-click/Enter finish, action icons, independent
+  scrolling and mobile controls collapse in addition to its previous checks.
+- This update is committed for installation, not automatically deployed. Prior dev.2 backend
+  verification is not claimed as live acceptance of the new dev.3 features.
+
 ## Additional hardening in dev.2
 
 - Delivery-time freshness checks include solver queue/execution time and clear expired locations.
@@ -49,7 +66,7 @@ accuracy can be evaluated. Live household identifiers/layouts are not copied int
 
 ## Verified locally
 
-- [x] 14 focused synthetic adapter/geometry/solver/calibration/schema checks.
+- [x] 17 focused synthetic adapter/geometry/solver/calibration/schema checks.
 - [x] All Python parses; JSON/manifest/translation consistency checks pass.
 - [x] All bundled ES modules pass `node --check`.
 - [x] Focused Python lint (undefined names, import ordering and unused imports) passes.
@@ -74,6 +91,8 @@ and production release/catalog submission remain separate from these checks.
 
 ## Deliberate development limitations
 
+- X/Y percent conversion is not clipped, but the solver remains floor/walkable-constrained;
+  off-map inference is not enabled by this sensor-format change.
 - The Bayesian grid model is approximate. UI uncertainty is model-derived, not a calibrated
   statistical accuracy guarantee. Material presets are guesses until calibration.
 - Cross-floor RF uses a shared per-level slab-loss model. Automatic selection requires

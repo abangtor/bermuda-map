@@ -45,3 +45,33 @@ def current_position(position, *, elapsed, max_age, source_ok=True):
             modes=[],
         )
     return result
+
+
+def position_percent(position, floors, axis):
+    """Map-relative coordinate; deliberately do not clamp negative or >100 values."""
+    from math import isfinite
+
+    if axis not in ("x", "y"):
+        raise ValueError("Axis must be x or y")
+    if position.get("status") in (
+        "stale",
+        "no_data",
+        "unknown_floor",
+        "ambiguous_floor",
+    ):
+        return None
+    floor = next((f for f in floors if f["id"] == position.get("floor_id")), None)
+    value = position.get(axis)
+    dimension = floor.get("width" if axis == "x" else "height") if floor else None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not isfinite(value)
+        or isinstance(dimension, bool)
+        or not isinstance(dimension, (int, float))
+        or not isfinite(dimension)
+        or dimension <= 0
+    ):
+        return None
+    percent = value / dimension * 100.0
+    return round(percent, 2) if isfinite(percent) else None
