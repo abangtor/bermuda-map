@@ -3,7 +3,8 @@
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
 > **Development build: 0.1.0-dev.1.** The backend and bundled frontend are implemented.
-> Eleven focused synthetic checks, Python/JavaScript syntax checks and local ZIP packaging pass.
+> Eleven focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
+> GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Not yet smoke-tested inside a running HA installation or rendered in an actual HA browser.**
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
@@ -118,6 +119,9 @@ python3 scripts/package.py      # dist/bermuda_map.zip; no publication/deploymen
 Use Node 22+ for ES-module syntax checks. CI uses Python 3.14, matching the HA baseline;
 the pure checks also run on Python 3.13. No Home Assistant install is needed for pure checks.
 Actual HA lifecycle/auth/rendering checks still require the short authorized smoke session.
+One optional synthetic browser smoke is in `scripts/browser_smoke.cjs`; it uses an externally
+available development-only `playwright-core` and Chromium, neither is a runtime/user dependency.
+It intercepts requests in-process and does not start a server or connect to a real HA instance.
 
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Architecture / actual API](docs/ARCHITECTURE.md)

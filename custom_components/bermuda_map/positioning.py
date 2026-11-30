@@ -3,7 +3,9 @@
 from array import array
 from collections import OrderedDict
 from copy import deepcopy
+from dataclasses import replace
 from math import ceil, exp, hypot, log10, sqrt
+from statistics import median
 
 from .geometry import crossing, inside, spread, walkable
 
@@ -43,6 +45,7 @@ class PositionEngine:
     def __init__(self, cache_limit=48 * 1024 * 1024):
         self.cache_limit = cache_limit
         self.floor_engines = {}
+        self.rssi_windows = {}
         self.cache = OrderedDict()
         self.cache_bytes = 0
         self.history = {}
@@ -92,6 +95,7 @@ class PositionEngine:
             self.cache.clear()
             self.cache_bytes = 0
             self.history.clear()
+            self.rssi_windows.clear()
             self.floor_engines.clear()
             self.revision = revision
         options = model["options"]
@@ -163,6 +167,22 @@ class PositionEngine:
             if old and signature == old["signature"]:
                 results[target["id"]] = {**old["result"], "age": round(age, 1)}
                 continue
+            filtered = []
+            for observation in obs:
+                key = (observation.target_id, observation.scanner_id)
+                window = [
+                    pair
+                    for pair in self.rssi_windows.get(key, [])
+                    if now - pair[0] <= options["max_age"]
+                ]
+                if not window or observation.stamp > window[-1][0]:
+                    window.append((observation.stamp, observation.rssi))
+                window = window[-3:]
+                self.rssi_windows[key] = window
+                filtered.append(
+                    replace(observation, rssi=median(value for _, value in window))
+                )
+            obs = filtered
             grid = self.grid(floor, options["resolution"])
             if not grid:
                 base["status"] = "no_walkable_space"

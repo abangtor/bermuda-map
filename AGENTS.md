@@ -19,3 +19,6 @@ Read docs/IMPLEMENTATION_PLAN.md and docs/ARCHITECTURE.md before coding.
 - User data belongs in HA-managed Store/media under HA config, never inside integration code directories.
 - Commit and push completed requested changes. Never deploy or create production tags unless separately authorized.
 - Do not call scaffold files/features complete. Keep docs/STATUS.md and README status truthful.
+
+- Pointer-only SVG redraws must also refresh dependent toolbar controls (e.g. enable Finish shape after adding draft points); retain the synthetic browser smoke regression.
+- Support HA on HTTP LAN URLs: browser-only secure-context APIs such as crypto.randomUUID need an insecure-context-compatible fallback.

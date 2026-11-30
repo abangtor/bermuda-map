@@ -21,10 +21,15 @@
 - [x] All bundled ES modules pass `node --check`.
 - [x] Focused Python lint (undefined names, import ordering and unused imports) passes.
 - [x] ZIP builds without an npm step or external runtime.
+- [x] One Chromium smoke with a synthetic HA facade: panel/card render, pointer wall drawing,
+  save roundtrip and mobile layout. Found/fixed draft-toolbar state and HTTP-origin UUID issues.
+- [x] [GitHub lean checks](https://github.com/abangtor/bermuda-map/actions/runs/46341818611) passed.
+- [x] [Marketplace/HACS + Hassfest](https://github.com/abangtor/bermuda-map/actions/runs/46341819779)
+  passed on the first implementation commit. Final browser fixes have focused checks below.
 
 ## Release gates still open
 
-- [ ] Current GitHub Marketplace/HACS and Hassfest validation results recorded below.
+- [x] Marketplace/HACS and Hassfest validation passed (see evidence above).
 - [ ] One authorized actual HA/browser smoke session: setup, map rendering, authenticated
   asset upload/read, viewer/edit denials, calibration, bundled card, source reload, own reload.
 - [ ] Real-world position accuracy characterized; no numerical accuracy promise is made.

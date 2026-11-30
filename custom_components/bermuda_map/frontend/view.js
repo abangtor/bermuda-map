@@ -3,7 +3,7 @@ import {draw, svgNode, worldPoint} from "./renderer.js";
 import {styles} from "./styles.js";
 
 const MATERIALS = {drywall:3, brick:7, concrete:12, glass:2, wood:3, custom:4};
-const uid = () => crypto.randomUUID();
+const uid = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,"0")).join("");
 
 export class BermudaMapView extends HTMLElement {
   constructor(){
@@ -110,7 +110,7 @@ export class BermudaMapView extends HTMLElement {
     if(this.admin){
       for(const [tool,label] of [["pan","Pan"],["select","Select / move"],["scanner","Place scanner"],["wall","Wall"],["room","Room"],["walkable","Walkable"],["excluded","Exclude"],["scale","Scale image"],["calibrate","Calibration point"]])
         tools.append(button(label,()=>this.setTool(tool),{class:this.tool===tool?"active":""}));
-      tools.append(button("Finish shape",()=>this.perform(()=>this.finishDraft()),{disabled:!this.draft.length}),
+      tools.append(this.finishButton=button("Finish shape",()=>this.perform(()=>this.finishDraft()),{disabled:!this.draft.length}),
         button("Undo",()=>{if(!this.undoStack.length)return;this.redoStack.push(clone(this.model));this.model=this.undoStack.pop();this.dirty=true;this.render();},{disabled:!this.undoStack.length}),
         button("Redo",()=>{if(!this.redoStack.length)return;this.undoStack.push(clone(this.model));this.model=this.redoStack.pop();this.dirty=true;this.render();},{disabled:!this.redoStack.length}),
         el("label",{},[el("input",{type:"checkbox",checked:this.snap,onchange:event=>{this.snap=event.target.checked;}}),el("span",{text:"Snap .25 m"})]));
@@ -170,7 +170,7 @@ export class BermudaMapView extends HTMLElement {
       this.render();}return;}
     if(!this.admin)return;
     const p=this.point(event);
-    if(["wall","room","walkable","excluded"].includes(this.tool)){this.draft.push(p);this.drawMap();return;}
+    if(["wall","room","walkable","excluded"].includes(this.tool)){this.draft.push(p);this.drawMap();if(this.finishButton)this.finishButton.disabled=false;return;}
     if(this.tool==="scanner"){
       const id=this.scannerChoice??this.data.discovered.scanners.find(s=>!this.model.scanners.some(x=>x.id===s.id))?.id;
       if(!id)throw new Error("Choose an unplaced scanner in the sidebar");

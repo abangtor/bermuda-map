@@ -37,6 +37,13 @@ frontend, or runtime lifecycle compatibility. Mark these unverified until the sm
 - Prepare a release candidate ZIP; create a GitHub release only when separately authorized.
 - No update code/config on the owner's live HA as part of repository preparation.
 
+## Development evidence
+
+Eleven synthetic tests and one synthetic Chromium smoke pass. The browser check exercises
+panel/card rendering, pointer-driven wall drawing, save roundtrip and mobile viewport using a
+fake HA facade; it does NOT establish real HA authentication, lifecycle or browser delivery.
+Marketplace/HACS and Hassfest validators passed; see STATUS.md for linked runs.
+
 ## Source references consulted during preparation
 
 - https://github.com/agittins/bermuda/tree/v0.8.7/custom_components/bermuda
