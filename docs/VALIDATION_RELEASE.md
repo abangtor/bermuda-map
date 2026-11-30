@@ -65,3 +65,12 @@ Cause: `hacs.json` selected `zip_release: true` despite there being no published
 Fix: normal repository-archive mode (omit `zip_release` and `filename`), refresh metadata, retry
 installation. The fast check now rejects accidental release-only routing for this development branch.
 Package ZIP builds and metadata validators alone did not exercise this actual download path.
+
+## Actual HA installation follow-up
+
+After the packaging fix, the repository was installed and its config entry verified loaded.
+Authenticated bootstrap, source health, count-only diagnostics and sidebar/module registration
+work in actual HA. No current Bermuda Map runtime error was found in the inspected system log.
+The map remains unconfigured: no fabricated coordinates, temporary tracking targets, device
+toggles or HA restart were introduced for these checks. Physical-map/browser/accuracy acceptance
+remains open. This is partial live acceptance, not a blanket production-readiness claim.

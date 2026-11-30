@@ -5,7 +5,8 @@
 > **Development build: 0.1.0-dev.2.** The backend and bundled frontend are implemented.
 > Fourteen focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
-> **Not yet smoke-tested inside a running HA installation or rendered in an actual HA browser.**
+> **Installed in actual HA: backend setup, Bermuda source connection, diagnostics and panel/bootstrap registration verified.**
+> Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
 
 ## Features
@@ -43,7 +44,8 @@ It is not yet an accepted default-catalog listing and has no published product r
 3. **Settings → Devices & services → Add integration → Bermuda Map**; select Bermuda.
 4. Open **Bermuda Map** in the sidebar.
 
-Installation/restart is an operator action: this repository has not been deployed to the owner's HA.
+Installation/restart is an operator action. The corrected branch has now been installed and
+its backend verified in actual HA; this is not yet full browser/positioning acceptance.
 A release ZIP is prepared by CI, but no GitHub product release/tag is published yet.
 
 ### If an earlier download failed with HTTP 404

@@ -18,8 +18,24 @@
 
 The first attempted Marketplace install failed before HA loaded any Python code: it requested
 an unpublished `releases/download/main/bermuda_map.zip` and received HTTP 404. `hacs.json` now
-uses repository-archive downloads, with a focused regression guard. Metadata refresh and the
-real install result must be verified separately; passing Hassfest does not prove installability.
+uses repository-archive downloads, with a focused regression guard. The corrected branch has
+now been installed and its config entry verified loaded in actual HA; passing Hassfest alone
+was not sufficient evidence of installability.
+
+## Actual HA backend checks
+
+- [x] Corrected development branch installed and a config entry is loaded.
+- [x] Running integration version `0.1.0-dev.2`; supported Bermuda `0.8.7` source reports healthy.
+- [x] Authenticated `bermuda_map/bootstrap` returns the default map and discovered device inventory.
+- [x] HA panel registry contains the sidebar panel and correct versioned JS module path.
+- [x] Diagnostics report no Bermuda Map issues; inspected logs contain only the earlier installer errors,
+  not a new Bermuda Map runtime exception.
+- [ ] Actual viewer rendering, private image flows, physical scanner placement, live location solving,
+  calibration and reload/permission acceptance remain unverified.
+
+These checks did not invent coordinates, select targets, change the map, restart HA or toggle
+existing devices. The map is still empty; physical geometry must be supplied before location
+accuracy can be evaluated. Live household identifiers/layouts are not copied into this repository.
 
 ## Additional hardening in dev.2
 
@@ -53,7 +69,8 @@ real install result must be verified separately; passing Hassfest does not prove
 - [ ] Production tag/release (not authorized) and default-catalog acceptance (external review).
 
 Do not close the work-package issues as fully accepted before their real HA acceptance steps.
-The owner has not authorized installing/deploying this code into their HA instance.
+Installation has now been completed and backend checks performed. Broader changes, restarts
+and production release/catalog submission remain separate from these checks.
 
 ## Deliberate development limitations
 
@@ -71,8 +88,9 @@ The owner has not authorized installing/deploying this code into their HA instan
 - Sidebar navigation drafts are recovered in memory for the same user/connection/entry;
   browser reload, logout and lost browser state still require a prior save or export.
 - Enabled HA sensor outputs follow HA's own entity permissions, independently of panel policy.
-- Full frontend interaction and Home Assistant runtime compatibility remain unverified until
-  the short smoke session, even if packaging validators pass.
+- Actual HA setup, source connection, diagnostics and panel/bootstrap registration have been
+  verified. Full frontend interaction, real positioning and lifecycle/permissions acceptance
+  remain unverified until the remaining smoke steps.
 
 ## Ordered implementation backlog / acceptance tracking
 
