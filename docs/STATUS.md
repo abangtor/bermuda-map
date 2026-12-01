@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.15
+# Implementation status — 0.1.0-dev.16
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,25 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Sidebar usability in dev.16
+
+- Scanner rows use a bare, accessible checkbox with a large label hit area; names are
+  flexible-width, ellipsized with full tooltips, and groups have separate compact badges.
+- Name/group search filters placed scanners on the current floor without rebuilding the
+  sidebar or losing typing focus. Counts explicitly include hidden selections; Group,
+  Ungroup and Clear actions update in place and disable when not applicable. Selection
+  clears on explicit floor/account changes and invalid scanner IDs are pruned.
+- Sidebar sections have consistent cards, icons, aligned form fields and correctly sized
+  checkboxes. Floor/background and admin live-position details start collapsed; selected
+  object editing is first. Tracked-beacon settings collapse individually. Scanner help is
+  expandable instead of repeated inline instructions. Selected scanner coordinates have
+  metre/dB labels. Section state, independent scroll and grouping behaviour remain intact.
+- Sidebar is 360px on desktop; mobile retains its bounded layout and touch-sized row
+  targets. One outer scanner scrollport; no nested scanner-list scrolling.
+- 42 focused checks and the single expanded desktop/emulated-touch smoke pass, including
+  a 35-scanner synthetic list, long names, search/hidden selections and grouping actions.
+  No deployment or actual HA/phone-rendering claim.
 
 ## Door direction in dev.15
 

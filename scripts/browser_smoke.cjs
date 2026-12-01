@@ -77,6 +77,46 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.equal(await panel.evaluate(p=>{const e=new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,composed:true,cancelable:true});p.svg.dispatchEvent(e);return e.defaultPrevented;}),false);
     assert.equal(await page.evaluate(()=>window.shortcutSaves),1);
     await panel.evaluate(p=>{p.data.is_admin=true;p.save=window.originalSave;p.model=window.beforeToolbar.map;p.notice=window.beforeToolbar.notice;p.dirty=false;p.undoStack=[];p.redoStack=[];p.render();});
+    // Dense scanner lists: no repeated visible Group label, no squeezed names,
+    // searchable group badges, explicit hidden selections and live action state.
+    await panel.evaluate(p=>{
+      window.beforeScannerSidebar=structuredClone(p.model);
+      for(let i=3;i<35;i++)p.model.scanners.push({...p.model.scanners[0],id:`dense-${i}`,name:`Wall switch ${i} with an intentionally very long Bluetooth scanner name`,group:'Synthetic cluster'});
+      p.render();
+    });
+    assert.equal(await panel.locator('.scanner-row').count(),35);
+    assert.equal(await panel.locator('.scanner-check').first().innerText(),'');
+    assert.equal(await panel.getByRole('button',{name:'Group selected',exact:true}).isDisabled(),true);
+    assert.equal(await panel.getByRole('button',{name:'Ungroup selected',exact:true}).isDisabled(),true);
+    assert.ok(await panel.locator('aside').evaluate(a=>a.scrollWidth<=a.clientWidth+1));
+    const scannerSearch=panel.getByRole('searchbox',{name:'Search scanners',exact:true});
+    await scannerSearch.fill('Wall switch 34');
+    assert.equal(await panel.locator('.scanner-row:visible').count(),1);
+    assert.ok(await scannerSearch.evaluate(i=>i.getRootNode().activeElement===i));
+    const denseCheck=panel.getByRole('checkbox',{name:'Group Wall switch 34 with an intentionally very long Bluetooth scanner name',exact:true});
+    await denseCheck.check();
+    assert.equal(await panel.getByRole('button',{name:'Group selected',exact:true}).isDisabled(),true);
+    assert.equal(await panel.getByRole('button',{name:'Ungroup selected',exact:true}).isEnabled(),true);
+    await scannerSearch.fill('Scanner 0');
+    await panel.getByRole('checkbox',{name:'Group Scanner 0',exact:true}).check();
+    assert.ok((await panel.locator('[data-scanner-count]').innerText()).includes('2 selected'));
+    assert.equal(await panel.getByRole('button',{name:'Group selected',exact:true}).isEnabled(),true);
+    await scannerSearch.fill('no-matching-switch');
+    assert.equal(await panel.locator('.scanner-row:visible').count(),0);
+    assert.ok((await panel.locator('[data-scanner-empty]').innerText()).includes('No scanners match'));
+    await panel.getByRole('button',{name:'Clear selection',exact:true}).click();
+    assert.equal(await panel.evaluate(p=>p.groupSelection.size),0);
+    await scannerSearch.fill('Synthetic cluster');
+    assert.equal(await panel.locator('.scanner-row:visible').count(),32);
+    await panel.locator('aside').evaluate(a=>{const d=a.querySelector('.scanner-search').closest('details');a.scrollTop+=d.getBoundingClientRect().top-a.getBoundingClientRect().top;});
+    await page.screenshot({path:'/tmp/bermuda-map-dev16-scanners.png'});
+    await scannerSearch.fill('Wall switch 34');
+    await panel.getByRole('button',{name:'Edit Wall switch 34 with an intentionally very long Bluetooth scanner name',exact:true}).click();
+    assert.equal(await panel.locator('aside > details').first().getAttribute('data-selection'),'');
+    assert.equal(await scannerSearch.inputValue(),'Wall switch 34');
+    await page.screenshot({path:'/tmp/bermuda-map-dev16-sidebar.png'});
+    await panel.evaluate(p=>{p.model=window.beforeScannerSidebar;p.selected=null;p.scannerFilter='';p.groupSelection.clear();p.render();});
+    await panel.getByText('Live positions',{exact:true}).click();
     // Wall/motion diagnostics and tunable stability appear without extra entities.
     await panel.evaluate(p=>{
       const pos=p.live.positions['beacon-a'];pos.tracking_state='map_constrained';pos.walls_used=1;pos.wall_loss_max=12;
@@ -408,6 +448,16 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     },mobileData);
     const mobile=touchPage.locator('bermuda-map-panel');
     await mobile.getByRole('combobox',{name:'Drawing tool'}).waitFor();
+    await mobile.getByRole('searchbox',{name:'Search scanners',exact:true}).fill('Scanner 0');
+    const touchCheck=mobile.getByRole('checkbox',{name:'Group Scanner 0',exact:true});
+    await touchCheck.tap();
+    await touchPage.waitForFunction(()=>document.querySelector('bermuda-map-panel').groupSelection.has('scanner-0'));
+    assert.ok(await touchCheck.evaluate(i=>{const r=i.closest('.scanner-check').getBoundingClientRect();return r.width>=40&&r.height>=44;}));
+    await mobile.getByRole('button',{name:'Clear selection',exact:true}).tap();
+    await touchPage.waitForFunction(()=>document.querySelector('bermuda-map-panel').groupSelection.size===0);
+    assert.equal(await mobile.evaluate(p=>p.groupSelection.size),0);
+    await mobile.getByRole('searchbox',{name:'Search scanners',exact:true}).fill('');
+    assert.ok(await mobile.locator('aside').evaluate(a=>a.scrollWidth<=a.clientWidth+1));
     await mobile.getByRole('combobox',{name:'Drawing tool'}).selectOption('wall');
     await mobile.getByRole('button',{name:'Lock 45°',exact:true}).tap();
     assert.equal(await mobile.getByRole('button',{name:'Lock 45°',exact:true}).getAttribute('aria-pressed'),'true');
@@ -478,6 +528,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await touchPage.close();
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: four door hinge/swing combinations, mirror undo/redo/save/touch, compact grouped toolbar, contextual drawing state, shortcut save/undo/redo and focus, native text editing/viewer guards, architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: 35-scanner sidebar search/filter/hidden-selection/actions/long-name containment and touch controls, first-position inspector, four door hinge/swing combinations, mirror undo/redo/save/touch, compact grouped toolbar, contextual drawing state, shortcut save/undo/redo and focus, native text editing/viewer guards, architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

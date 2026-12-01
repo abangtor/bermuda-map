@@ -2,6 +2,8 @@
 const paths = {
   flipHinge:"M12 2v20M3 7l5 10V7H3zm18 0-5 10V7h5M3 4h5m-5 0 2-2m-2 2 2 2M21 20h-5m5 0-2-2m2 2-2 2",
   flipSwing:"M2 12h20M7 3l10 5H7V3zm0 18 10-5H7v5M4 3v5m0-5-2 2m2-2 2 2M20 21v-5m0 5-2-2m2 2 2-2",
+  group:"M3 3h7v7H3zM14 14h7v7h-7zM14 3h7v7h-7zM3 14h7v7H3zM10 6h4M6 10v4m4 4h4m4-8v4",
+  ungroup:"M3 3h7v7H3zM14 14h7v7h-7zM14 3h7v7h-7zM3 14h7v7H3zM2 2l20 20",
   close:"M6 6l12 12M18 6L6 18",
   angle:"M4 3v17h17M4 20L20 4M4 13a7 7 0 0 1 7 7",
   pan:"M8 11V5a1.5 1.5 0 0 1 3 0v6m0-4a1.5 1.5 0 0 1 3 0v4m0-3a1.5 1.5 0 0 1 3 0v4m0-2a1.5 1.5 0 0 1 3 0v5c0 4-3 6-6 6h-2c-2 0-3-1-4-3l-4-6c-1-2 1-3 2-2l2 2",

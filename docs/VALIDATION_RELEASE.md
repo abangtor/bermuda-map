@@ -134,3 +134,12 @@ round-trip retention for all four orientations, with identical radio/movement cr
 The existing Chromium smoke checks both flip controls, SVG transforms for all combinations,
 undo/redo, save persistence and touch interaction. Physical-phone/live HA testing remains
 unverified; no automatic deployment.
+
+## dev.16 sidebar regression
+
+The existing single Chromium smoke exercises a synthetic 35-scanner list with long
+names, accessible bare checkboxes, search by name/group, no-result state, hidden selection
+counts, action enablement, clearing and grouping. It checks search focus, the first-position
+selected inspector, desktop/mobile width containment and touch-sized checkbox targets.
+Existing save/undo/door/mobile/scroll regressions remain. No RF/schema/access changes;
+actual HA and physical-phone behaviour remains unverified.

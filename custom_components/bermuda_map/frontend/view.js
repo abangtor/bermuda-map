@@ -2,6 +2,7 @@ import {calibrationProgress, drawCalibration} from "./calibration-ui.js";
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
 import {draw, drawOpening, svgNode, worldPoint, defaultView} from "./renderer.js";
 import {styles} from "./styles.js";
+import {actionIcon} from "./icons.js";
 import {placeOpening, openingMetrics, resizeOpening} from "./openings.js";
 import {wallEndpoint} from "./drawing.js";
 import {bindPanelViewport} from "./viewport.js";
@@ -20,7 +21,7 @@ export class BermudaMapView extends HTMLElement {
     this.dirty=false;this.snap=true;this.selected=null;this.view=null;this.error="";this.retry=null;
     this.editGeneration=0;this.saving=false;this.recoveryDraft=null;
     this.controlsOverride=null;this.sidebarState=null;this.finishingDraft=false;this.lastDrawingClick=null;
-    this.openingWidth=.9;this.groupSelection=new Set();this.wallCursor=null;this.wallControl=false;this.angleLock=false;this.touches=new Map();this.pinching=false;
+    this.openingWidth=.9;this.groupSelection=new Set();this.scannerFilter="";this.wallCursor=null;this.wallControl=false;this.angleLock=false;this.touches=new Map();this.pinching=false;
     this.wallKey=event=>{if(event.key==="Control"&&this.wallCursor){this.wallControl=event.type==="keydown";this.drawWallPreview();}};
     this.wallBlur=()=>{this.openingCursor=null;this.wallCursor=null;this.wallControl=false;this.drawWallPreview();this.drawOpeningPreview();};
     this.authGeneration=0;this.beforeUnload=event=>{if(this.dirty){event.preventDefault();event.returnValue="";}};
@@ -29,7 +30,7 @@ export class BermudaMapView extends HTMLElement {
     const changed=this._hass?.user?.id!==value?.user?.id;
     if(changed&&this._hass)forgetDraft(this._hass.connection);
     this._hass=value;
-    if(changed){this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;this.controlsOverride=null;this.sidebarState=null;this.clearImages();this.render();}
+    if(changed){this.groupSelection.clear();this.scannerFilter="";this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;this.controlsOverride=null;this.sidebarState=null;this.clearImages();this.render();}
     if(this.isConnected&&!this.data&&!this.connecting)this.connect();
   }
   get hass(){return this._hass;}
@@ -142,7 +143,7 @@ export class BermudaMapView extends HTMLElement {
   restoreSidebar(state){
     if(!this.aside||!state)return;
     for(const detail of this.aside.querySelectorAll("details")){
-      const key=detail.querySelector("summary")?.textContent;if(Object.hasOwn(state.open,key))detail.open=state.open[key];
+      const key=detail.querySelector("summary")?.textContent;if(Object.hasOwn(state.open,key)&&!detail.hasAttribute("data-selection"))detail.open=state.open[key];
     }
     this.aside.scrollTop=state.scroll;
   }
@@ -185,7 +186,7 @@ export class BermudaMapView extends HTMLElement {
     root.replaceChildren(el("style",{text:styles}));
     if(!this.model||!this.data){root.append(el("div",{class:"empty",text:this.error||"Connecting to Bermuda Map…"}));return;}
     const shell=el("div",{class:this.readOnly?"card":"panel"});
-    const floorSelect=select(this.model.floors.map(f=>[f.id,f.name]),this.floor.id,value=>{this.floorId=value;this.view=null;this.draft=[];this.selected=null;this.render();});
+    const floorSelect=select(this.model.floors.map(f=>[f.id,f.name]),this.floor.id,value=>{this.floorId=value;this.groupSelection.clear();this.scannerFilter="";this.view=null;this.draft=[];this.selected=null;this.render();});
     floorSelect.setAttribute("aria-label","Floor");
     const header=el("header",{},[]);
     if(!this.readOnly)header.append(button("Menu",()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true})),{class:"header-icon","aria-label":"Toggle Home Assistant menu"}));
@@ -427,12 +428,41 @@ export class BermudaMapView extends HTMLElement {
     return kind==="scanner"?this.model.scanners.find(s=>s.id===id):kind==="target"?this.model.targets.find(t=>t.id===id):
       this.floor[kind==="wall"?"walls":"rooms"].find(item=>item.id===id);
   }
+  updateScannerList(){
+    if(!this.aside)return;
+    const placed=this.model.scanners.filter(s=>s.floor_id===this.floor.id);
+    const chosen=placed.filter(s=>this.groupSelection.has(s.id));
+    const query=this.scannerFilter.trim().toLocaleLowerCase();let visible=0;
+    for(const row of this.aside.querySelectorAll(".scanner-row")){
+      row.hidden=!row.dataset.search.includes(query);if(!row.hidden)visible++;
+      row.classList.toggle("group-checked",this.groupSelection.has(row.dataset.scannerId));
+    }
+    const find=selector=>this.aside.querySelector(selector);
+    const count=find("[data-scanner-count]");if(count)count.textContent=`${visible} of ${placed.length} scanners · ${chosen.length} selected`;
+    const empty=find("[data-scanner-empty]");if(empty){empty.hidden=visible>0;empty.textContent=placed.length?"No scanners match your search.":"No scanners placed on this floor yet.";}
+    const group=find("[data-group-action]");if(group)group.disabled=chosen.length<2;
+    const ungroup=find("[data-ungroup-action]");if(ungroup)ungroup.disabled=!chosen.some(s=>s.group);
+    const clear=find("[data-clear-selection]");if(clear)clear.disabled=!chosen.length;
+  }
+  decorateSidebar(){
+    for(const detail of [...this.aside.children].filter(n=>n.tagName==="DETAILS")){
+      detail.classList.add("sidebar-section");const summary=detail.querySelector("summary");
+      const label=summary.textContent;
+      const name=detail.hasAttribute("data-selection")?"select":({"Floor & background":"room",Scanners:"scanner","Doors & windows":"door","Tracked beacons":"calibrate","Guided calibration":"calibrate","Solver & privacy":"settings","Import / export & advanced shapes":"download","Live RSSI matrix":"scanner","Live positions":"calibrate"})[label];
+      const icon=actionIcon(name);if(icon)summary.prepend(icon);
+      const body=el("div",{class:"section-body"});
+      for(const node of [...detail.childNodes])if(node!==summary)body.append(node);
+      detail.append(body);
+    }
+  }
   buildAside(){
     if(!this.aside)return;const state=this.captureSidebar();const aside=this.aside;aside.replaceChildren();
-    aside.append(el("p",{class:"hint",text:"Approximate Bluetooth positions—not GPS. Dashed circles show model uncertainty, not a calibrated accuracy guarantee."}));
-    this.liveStatus=el("div",{class:"status"});this.targetStatus=el("div",{class:"list"});aside.append(this.liveStatus,this.targetStatus);
-    if(!this.admin){this.updateLive();this.restoreSidebar(state);return;}
-    const settings=el("details",{open:""},[el("summary",{text:"Floor & background"})]);
+    this.liveStatus=el("div",{class:"status sidebar-status"});this.targetStatus=el("div",{class:"list"});aside.append(this.liveStatus);
+    if(this.admin)this.buildSelection(aside);
+    aside.append(el("details",{...(!this.admin?{open:""}:{})},[el("summary",{text:"Live positions"}),this.targetStatus,
+      el("p",{class:"hint",text:"Approximate Bluetooth positions—not GPS. Dashed circles show model uncertainty, not a calibrated accuracy guarantee."})]));
+    if(!this.admin){this.decorateSidebar();this.updateLive();this.restoreSidebar(state);return;}
+    const settings=el("details",{},[el("summary",{text:"Floor & background"})]);
     settings.append(field("Name",this.floor.name,v=>this.change(()=>this.floor.name=v)),
       field("Width m",this.floor.width,v=>this.change(()=>this.floor.width=v),"number",{min:1,max:200,step:.5}),
       field("Height m",this.floor.height,v=>this.change(()=>this.floor.height=v),"number",{min:1,max:200,step:.5}),
@@ -459,23 +489,37 @@ export class BermudaMapView extends HTMLElement {
     const available=this.unplacedScanners;
     if(!available.some(s=>s.id===this.scannerChoice))this.scannerChoice="";
     const picker=select([["",available.length?"Choose unplaced scanner":"All scanners placed"],...available.map(s=>[s.id,s.name])],this.scannerChoice,v=>{this.scannerChoice=v;this.setTool("scanner");});
-    picker.setAttribute("aria-label","Unplaced scanners");picker.disabled=!available.length;scanners.append(picker);
+    picker.setAttribute("aria-label","Unplaced scanners");picker.disabled=!available.length;scanners.append(el("label",{class:"field"},[el("span",{text:"Place scanner"}),picker]));
     scanners.append(el("p",{class:"hint",text:"Only unplaced scanners are listed. Click the map to place one; edit placed scanners below or with Select / move."}));
     const placed=this.model.scanners.filter(s=>s.floor_id===this.floor.id);
-    for(const scanner of placed)scanners.append(el("div",{class:"row"},[
-      el("label",{},[el("input",{type:"checkbox",checked:this.groupSelection.has(scanner.id),"aria-label":`Group ${scanner.name}`,onchange:event=>{if(event.target.checked)this.groupSelection.add(scanner.id);else this.groupSelection.delete(scanner.id);}}),el("span",{text:"Group"})]),
-      button(scanner.name+(scanner.group?` [${scanner.group}]`:""),()=>{this.selected={kind:"scanner",id:scanner.id};this.tool="select";this.render();})]));
-    scanners.append(el("p",{class:"hint",text:"Nearby switches at one location? Tick them, then Group selected. They share one signal-weight budget; individual coordinates and calibration remain. Do not group different rooms or opposite sides of a wall. At least three independent, spread-out locations are needed."}),
-      button("Group selected",()=>this.perform(async()=>{
-        const chosen=placed.filter(s=>this.groupSelection.has(s.id));
-        if(chosen.length<2)throw new Error("Tick at least two placed scanners first");
-        const generation=this.authGeneration;
-        const group=await this.ask("Scanner group name",chosen[0].group||"Switch cluster");
-        if(generation!==this.authGeneration||!this.admin||!group?.trim())return;
-        if(group.trim().length>80)throw new Error("Group names must be 80 characters or less");
-        if(this.model.scanners.some(s=>s.group===group.trim()&&s.floor_id!==this.floor.id))throw new Error("Use a different group name on each floor");
-        this.change(()=>{chosen.forEach(s=>s.group=group.trim());this.groupSelection.clear();});
-      })),button("Ungroup selected",()=>this.change(()=>{placed.filter(s=>this.groupSelection.has(s.id)).forEach(s=>s.group="");this.groupSelection.clear();})));
+    const currentIds=new Set(this.model.scanners.map(s=>s.id));for(const id of this.groupSelection)if(!currentIds.has(id))this.groupSelection.delete(id);
+    scanners.append(el("input",{type:"search",class:"scanner-search",value:this.scannerFilter,placeholder:"Search name or group…","aria-label":"Search scanners",oninput:event=>{this.scannerFilter=event.target.value;this.updateScannerList();}}),
+      el("div",{class:"scanner-count","data-scanner-count":"",role:"status","aria-live":"polite"}),
+      el("div",{class:"row scanner-group-actions"},[
+        button("Group selected",()=>this.perform(async()=>{
+          const chosen=placed.filter(s=>this.groupSelection.has(s.id));
+          if(chosen.length<2)throw new Error("Tick at least two placed scanners first");
+          const generation=this.authGeneration;
+          const group=await this.ask("Scanner group name",chosen[0].group||"Switch cluster");
+          if(generation!==this.authGeneration||!this.admin||!group?.trim())return;
+          if(group.trim().length>80)throw new Error("Group names must be 80 characters or less");
+          if(this.model.scanners.some(s=>s.group===group.trim()&&s.floor_id!==this.floor.id))throw new Error("Use a different group name on each floor");
+          this.change(()=>{chosen.forEach(s=>s.group=group.trim());this.groupSelection.clear();});
+        }),{"data-group-action":"",icon:"group"}),
+        button("Ungroup selected",()=>this.change(()=>{placed.filter(s=>this.groupSelection.has(s.id)).forEach(s=>s.group="");this.groupSelection.clear();}),{"data-ungroup-action":"",icon:"ungroup"}),
+        button("Clear selection",()=>{this.groupSelection.clear();for(const input of this.aside.querySelectorAll(".scanner-row input"))input.checked=false;this.updateScannerList();},{"data-clear-selection":"",icon:"close",class:"icon-only"})]));
+    const scannerList=el("div",{class:"scanner-list"});
+    for(const scanner of placed){
+      const row=el("div",{class:`scanner-row ${this.selected?.kind==="scanner"&&this.selected.id===scanner.id?"scanner-selected":""}`,"data-scanner-id":scanner.id,"data-search":`${scanner.name} ${scanner.group??""}`.toLocaleLowerCase()});
+      const check=el("label",{class:"scanner-check",title:`Select ${scanner.name} for grouping`},[
+        el("input",{type:"checkbox",checked:this.groupSelection.has(scanner.id),"aria-label":`Group ${scanner.name}`,onchange:event=>{if(event.target.checked)this.groupSelection.add(scanner.id);else this.groupSelection.delete(scanner.id);this.updateScannerList();}})]);
+      const edit=button(scanner.name,()=>{this.selected={kind:"scanner",id:scanner.id};this.tool="select";this.render();this.revealSelection();},{class:"scanner-edit",icon:false,title:`Edit ${scanner.name}`,"aria-label":`Edit ${scanner.name}`});
+      edit.querySelector("span")?.classList.add("scanner-name");
+      if(scanner.group)edit.append(el("span",{class:"scanner-badge",text:scanner.group,title:scanner.group}));
+      row.append(check,edit);scannerList.append(row);
+    }
+    scanners.append(scannerList,el("p",{class:"hint","data-scanner-empty":""}),
+      el("details",{class:"help"},[el("summary",{text:"Grouping help"}),el("p",{class:"hint",text:"Tick nearby switches at one location, then Group selected. Search only filters the list; hidden selections remain included in the count and group actions. Clear selection to start again. Each scanner keeps its coordinates and calibration. Do not group different rooms or opposite sides of a wall. You need at least three independent, spread-out locations."})]));
 
     aside.append(scanners);
     const openings=el("details",{...(["door","window"].includes(this.tool)?{open:""}:{})},[el("summary",{text:"Doors & windows"})]);
@@ -483,17 +527,16 @@ export class BermudaMapView extends HTMLElement {
       field("Opening width (m)",this.openingWidth,v=>{this.openingWidth=v;this.drawOpeningPreview();},"number",{min:.1,max:20,step:.1}),
       el("p",{class:"hint",text:"Choose a tool, then tap an existing wall. Openings snap onto that wall, replacing its signal loss. Doors allow movement by default; windows do not. Select an opening to edit its width, position, loss or movement rule."}));
     aside.append(openings);
-    this.buildSelection(aside);
     const targets=el("details",{open:""},[el("summary",{text:"Tracked beacons"})]);
     for(const target of this.data.discovered.targets){
       const current=this.model.targets.find(t=>t.id===target.id);
-      targets.append(el("label",{class:"field"},[el("span",{text:target.name}),el("input",{type:"checkbox",checked:!!current,onchange:event=>this.change(()=>{
+      targets.append(el("label",{class:"field tracked-toggle"},[el("span",{text:target.name}),el("input",{type:"checkbox",checked:!!current,onchange:event=>this.change(()=>{
         if(event.target.checked)this.model.targets.push({id:target.id,name:target.name,floor_id:this.floor.id,color:"#ffb74d",reference_rssi:this.model.options.reference_rssi,calibrated:false});
         else this.model.targets=this.model.targets.filter(t=>t.id!==target.id);
       })})]));
     }
     for(const target of this.model.targets){
-      const box=el("div",{class:"item"},[field("Label",target.name,v=>this.change(()=>target.name=v)),
+      const box=el("details",{class:"target-settings"},[el("summary",{text:target.name}),field("Label",target.name,v=>this.change(()=>target.name=v)),
         select([...(this.model.options.floor_loss_calibrated?[["auto","Automatic (calibrated)"]]:[]),...this.model.floors.map(f=>[f.id,f.name])],target.floor_id??"auto",v=>this.change(()=>target.floor_id=v==="auto"?null:v)),
         field("Color",target.color,v=>this.change(()=>target.color=v),"color"),
         field("Reference RSSI",target.reference_rssi,v=>this.change(()=>{target.reference_rssi=v;target.calibrated=false;}),"number"),
@@ -540,7 +583,7 @@ export class BermudaMapView extends HTMLElement {
       const valid=await command(this.hass,"import",{map:candidate,apply:false});this.change(()=>this.model=valid);
     })));aside.append(data);
     const matrix=el("details",{},[el("summary",{text:"Live RSSI matrix"})]);this.matrix=el("div",{class:"matrix"});matrix.append(this.matrix);aside.append(matrix);
-    this.updateLive();this.restoreSidebar(state);
+    this.decorateSidebar();this.updateScannerList();this.updateLive();this.restoreSidebar(state);
   }
   revealSelection(){
     const box=this.aside?.querySelector("[data-selection]");
@@ -551,7 +594,7 @@ export class BermudaMapView extends HTMLElement {
     const box=el("details",{open:"","data-selection":""},[el("summary",{text:`Selected ${this.selected.kind}`})]);
     if(this.selected.kind==="scanner"){
       box.append(el("label",{class:"field"},[el("span",{text:"Scanner group"}),select([["","Independent"],...[...new Set(this.model.scanners.filter(s=>s.floor_id===item.floor_id&&s.group).map(s=>s.group))].map(g=>[g,g])],item.group??"",v=>this.change(()=>item.group=v))]));
-      for(const key of ["name","x","y","z","offset"])box.append(field(key,item[key],v=>this.change(()=>item[key]=v),key==="name"?"text":"number",{step:.25}));
+      for(const key of ["name","x","y","z","offset"])box.append(field(({name:"Name",x:"X (m)",y:"Y (m)",z:"Height (m)",offset:"RSSI offset (dB)"})[key],item[key],v=>this.change(()=>item[key]=v),key==="name"?"text":"number",{step:.25}));
     }else if(this.selected.kind==="wall"){
       box.append(select(Object.keys(MATERIALS),item.material,v=>this.change(()=>{item.material=v;item.loss=MATERIALS[v];})),
         field("Effective loss dB",item.loss,v=>this.change(()=>item.loss=v),"number",{min:0,max:60,step:.5}),

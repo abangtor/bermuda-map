@@ -2,7 +2,7 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.15.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.16.** The backend and bundled frontend are implemented.
 > Forty-two focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
@@ -22,6 +22,8 @@ under **Selected opening** to mirror either direction. Save changes to persist i
 - Bundled sidebar editor and read-only dashboard card. No separate frontend installation.
 - Local PNG/JPEG/WebP background upload, real-world scale, pan/zoom, opacity and origin.
 - Scanner discovery, placement and dragging; editable x/y/height and radio correction.
+- Searchable scanner list with compact grouping checkboxes/badges and live selection counts;
+  collapsible sidebar cards and a selected-object inspector at the top.
 - Rooms linked to HA areas, walls/material presets, doors/openings, walkable/excluded polygons.
 - Responsive grouped toolbar, contextual drawing controls, live point counts, accessible icon tooltips,
   and Ctrl/Cmd S / Z / Shift Z shortcuts (native text editing preserved).
