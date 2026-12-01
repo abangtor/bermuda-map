@@ -50,6 +50,33 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(viewport.page<=viewport.viewport+1,`Parent page overflows: ${JSON.stringify(viewport)}`);
     assert.equal(await panel.locator('svg [data-kind="scanner"]').count(),3);
     assert.equal(await panel.locator('svg [data-kind="target"]').count(),1);
+    // Top controls fit the viewport without a horizontally scrolling toolbar.
+    assert.equal(await panel.locator('.drawing-actions').count(),0);
+    assert.ok(await panel.locator('.toolbar').evaluate(t=>t.scrollWidth<=t.clientWidth+1));
+    assert.ok(await panel.locator('.toolbar').evaluate(t=>[...t.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width).every(b=>{const r=b.getBoundingClientRect(),p=t.getBoundingClientRect();return r.left>=p.left&&r.right<=p.right;})));
+    await panel.evaluate(p=>{
+      window.beforeToolbar={map:structuredClone(p.model),notice:p.notice};window.shortcutSaves=0;window.originalSave=p.save;
+      p.notice='Saved';p.change(()=>{p.floor.name='Shortcut edit';});
+      p.save=async()=>{window.shortcutSaves++;};p.svg.focus();
+    });
+    assert.equal(await panel.locator('.notice').count(),0); // no stale Saved banner
+    await page.keyboard.press('Control+z');
+    assert.equal(await panel.evaluate(p=>p.floor.name),'Synthetic floor');
+    assert.equal(await panel.evaluate(p=>p.shadowRoot.activeElement===p.svg),true);
+    await page.keyboard.press('Control+Shift+z');
+    assert.equal(await panel.evaluate(p=>p.floor.name),'Shortcut edit');
+    await page.keyboard.press('Control+s');assert.equal(await page.evaluate(()=>window.shortcutSaves),1);
+    const nativeUndo=await panel.evaluate(p=>{
+      const input=p.shadowRoot.querySelector('aside input:not([type=checkbox])');
+      const e=new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,composed:true,cancelable:true});input.dispatchEvent(e);
+      return {prevented:e.defaultPrevented,name:p.floor.name};
+    });
+    assert.deepEqual(nativeUndo,{prevented:false,name:'Shortcut edit'});
+    await panel.evaluate(p=>{p.data.is_admin=false;p.render();});
+    assert.equal(await panel.getByRole('group',{name:'Drawing tools',exact:true}).count(),0);
+    assert.equal(await panel.evaluate(p=>{const e=new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,composed:true,cancelable:true});p.svg.dispatchEvent(e);return e.defaultPrevented;}),false);
+    assert.equal(await page.evaluate(()=>window.shortcutSaves),1);
+    await panel.evaluate(p=>{p.data.is_admin=true;p.save=window.originalSave;p.model=window.beforeToolbar.map;p.notice=window.beforeToolbar.notice;p.dirty=false;p.undoStack=[];p.redoStack=[];p.render();});
     // Wall/motion diagnostics and tunable stability appear without extra entities.
     await panel.evaluate(p=>{
       const pos=p.live.positions['beacon-a'];pos.tracking_state='map_constrained';pos.walls_used=1;pos.wall_loss_max=12;
@@ -152,6 +179,9 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     async function clickWorld(x,y,double=false){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
       const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);if(double)await page.mouse.dblclick(point.x,point.y);else await page.mouse.click(point.x,point.y);}
     await clickWorld(2,2);
+    assert.equal(await panel.getByRole('button',{name:'Remove last point',exact:true}).isEnabled(),true);
+    assert.equal(await panel.getByRole('button',{name:'Cancel drawing',exact:true}).isEnabled(),true);
+    assert.equal(await panel.locator('.draft-count').innerText(),'1 point');
     async function moveWorld(x,y){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
       const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);await page.mouse.move(point.x,point.y);}
     async function previewPoint(){return panel.locator('[data-wall-preview] line').evaluate(line=>[Number(line.getAttribute('x2')),Number(line.getAttribute('y2'))]);}
@@ -409,6 +439,9 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await touchPage.touchscreen.tap(doorPoint.x,doorPoint.y);
     assert.equal(await mobile.evaluate(p=>p.selected.kind),'opening');
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
+    assert.ok(await mobile.locator('.toolbar').evaluate(t=>t.scrollWidth<=t.clientWidth+1));
+    assert.ok(await mobile.locator('header').evaluate(t=>t.scrollWidth<=t.clientWidth+1));
+    assert.equal(await mobile.locator('.drawing-actions').count(),0);
     await touchPage.screenshot({path:'/tmp/bermuda-map-mobile.png'});
     await touchPage.setViewportSize({width:844,height:390});
     await touchPage.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -417,6 +450,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await touchPage.close();
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: compact grouped toolbar, contextual drawing state, shortcut save/undo/redo and focus, native text editing/viewer guards, architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

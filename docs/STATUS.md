@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.13
+# Implementation status — 0.1.0-dev.14
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,22 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Toolbar and editor usability in dev.14
+
+- Grouped responsive navigation, tool and history/snapping controls replace the
+  horizontally scrolling action strip. Every drawing tool remains accessible; active
+  desktop tools show their names, other icons have accessible names and tooltips.
+  Mobile retains the named tool picker and 44px touch targets.
+- Header separates the HA menu, floor picker, controls toggle and save/reload actions;
+  unsaved changes have a highlighted save button and dot. Current-drawing actions are
+  contextual rather than permanently disabled clutter. A live point count and shared
+  redraw updates keep Finish/Remove/Cancel in sync, including image scaling.
+- Panel-scoped Ctrl/Cmd S, Z, Shift Z (or Y) save/undo/redo; form controls keep native
+  text editing, dialogs/viewers are excluded, and map/toolbar focus survives redraws.
+  Editing dismisses a stale Saved notice without erasing conflict/error messages.
+- 41 focused checks, synthetic desktop/emulated-touch browser regression and packaging
+  pass. Actual HA/physical-phone behaviour remains unverified; no deployment.
 
 ## Architectural opening symbols in dev.13
 

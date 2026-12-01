@@ -119,3 +119,10 @@ wall gaps, vertical/diagonal orientation, legacy opening fallback, matching prev
 selection/drag/resize/undo, and touch placement. Shared renderer covers panel and card.
 No external assets, schema migration, RF or access-control changes. Actual HA and
 physical-phone rendering are not verified by the synthetic smoke.
+
+## dev.14 toolbar regression
+
+The existing single Chromium smoke checks toolbar containment, contextual actions and
+live point state, scoped Save/Undo/Redo, focus retention, native form undo and viewer
+shortcut guards, plus existing touch drawing, layout and independent-scroll checks.
+No RF/data schema or access-control changes. Real HA and physical phones are unverified.

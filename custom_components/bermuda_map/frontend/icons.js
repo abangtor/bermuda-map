@@ -1,5 +1,7 @@
 // Bundled stroke icons: no icon font, CDN or HA frontend private imports.
 const paths = {
+  close:"M6 6l12 12M18 6L6 18",
+  angle:"M4 3v17h17M4 20L20 4M4 13a7 7 0 0 1 7 7",
   pan:"M8 11V5a1.5 1.5 0 0 1 3 0v6m0-4a1.5 1.5 0 0 1 3 0v4m0-3a1.5 1.5 0 0 1 3 0v4m0-2a1.5 1.5 0 0 1 3 0v5c0 4-3 6-6 6h-2c-2 0-3-1-4-3l-4-6c-1-2 1-3 2-2l2 2",
   select:"M5 3l14 9-7 1-3 7z",
   scanner:"M9 14h6v6H9zM12 14V8m-3 2a4 4 0 0 1 6 0M6 7a8 8 0 0 1 12 0",
