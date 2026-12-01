@@ -72,6 +72,29 @@ class GroupAndOpeningTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'overlap'):
             schema.validate_map(data)
 
+    def test_door_orientation_survives_validation_without_changing_physics(self):
+        data = model()
+        opening = dict(kind='door', segment=0, start=.4, end=.6, loss=1, passable=True)
+        data['floors'][0]['walls'] = [dict(id='w', points=[[5,0],[5,10]], loss=12,
+                                        openings=[opening])]
+        legacy = schema.validate_map(data)['floors'][0]['walls'][0]['openings'][0]
+        self.assertFalse(legacy['hinge_flipped'])
+        self.assertFalse(legacy['swing_flipped'])
+        for hinge in (False, True):
+            for swing in (False, True):
+                opening.update(hinge_flipped=hinge, swing_flipped=swing)
+                validated = schema.validate_map(schema.validate_map(data))
+                wall = validated['floors'][0]['walls'][0]
+                self.assertEqual(wall['openings'][0], {**legacy, **opening})
+                self.assertEqual(g.crossing((1,5),(9,5),[wall]), 1)
+                self.assertFalse(g.crossing((1,5),(9,5),[wall], movement=True))
+        for flag in ('hinge_flipped', 'swing_flipped'):
+            for value in ('false', 1, None, []):
+                invalid = deepcopy(data)
+                invalid['floors'][0]['walls'][0]['openings'][0][flag] = value
+                with self.assertRaisesRegex(ValueError, 'orientation'):
+                    schema.validate_map(invalid)
+
     def test_calibration_validation_is_invariant_to_copies_in_a_group(self):
         truth = model()
         truth['scanners'][0]['group'] = 'cluster'

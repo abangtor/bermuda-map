@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.14
+# Implementation status — 0.1.0-dev.15
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,19 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Door direction in dev.15
+
+- Selected doors have independent Flip hinge and Flip swing buttons with pressed-state
+  indicators; all four combinations are drawn by the shared panel/card SVG renderer.
+  Hinge mirrors along the opening; swing mirrors across the wall, in segment-local
+  coordinates so diagonal/reversed walls work without editing wall geometry.
+- Optional boolean orientation fields survive HA map validation/storage/import/export;
+  old openings default to the original orientation. Strict validation rejects non-booleans.
+  Drag/resize, undo/redo and Save preserve the settings. No schema-version bump required.
+- Visual-only metadata: opening width, coordinates, attenuation and movement permission
+  do not change. 42 focused checks and desktop/emulated-touch Chromium smoke pass;
+  no actual HA/phone rendering or deployment claim.
 
 ## Toolbar and editor usability in dev.14
 

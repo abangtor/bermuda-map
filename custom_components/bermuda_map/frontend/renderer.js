@@ -23,10 +23,12 @@ export function drawOpening(wall,opening,{selected=false,touch=false,preview=fal
   for(const x of [0,width])ink.append(line("line",{x1:x,y1:-half-.04,x2:x,y2:half+.04,"stroke-width":2.5}));
   if(kind==="door"){
     ink.append(line("line",{x1:0,y1:0,x2:width,y2:0,"stroke-opacity":.45,"stroke-width":1,"stroke-dasharray":"4 4"}));
+    const door=svgNode("g",{"data-door-orientation":"",transform:`translate(${opening.hinge_flipped?width:0} 0) scale(${opening.hinge_flipped?-1:1} ${opening.swing_flipped?-1:1})`});
     const leaf=Math.min(.045,width/10);
-    ink.append(line("path",{"data-door-leaf":"",d:`M 0 0 L 0 ${width} L ${leaf} ${width} L ${leaf} 0 Z`}));
-    ink.append(line("path",{"data-door-swing":"",d:`M ${width} 0 A ${width} ${width} 0 0 1 0 ${width}`,"stroke-width":1,"stroke-opacity":.8}));
-    ink.append(svgNode("circle",{cx:0,cy:0,r:.035,fill:color}));
+    door.append(line("path",{"data-door-leaf":"",d:`M 0 0 L 0 ${width} L ${leaf} ${width} L ${leaf} 0 Z`}));
+    door.append(line("path",{"data-door-swing":"",d:`M ${width} 0 A ${width} ${width} 0 0 1 0 ${width}`,"stroke-width":1,"stroke-opacity":.8}));
+    door.append(svgNode("circle",{cx:0,cy:0,r:.035,fill:color}));
+    ink.append(door);
   }else if(kind==="window"){
     ink.append(line("rect",{"data-window-frame":"",x:0,y:-half,width,height:depth}));
     for(const y of [-half*.35,half*.35])ink.append(line("line",{"data-window-glazing":"",x1:0,y1:y,x2:width,y2:y,"stroke-width":1}));

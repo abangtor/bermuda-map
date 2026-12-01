@@ -310,6 +310,30 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(Math.abs(symbols.width-1.2)<1e-8);
     assert.equal(symbols.legacyKind,'window');assert.ok(symbols.legacyRotation.endsWith('rotate(-135)'));
     assert.equal(symbols.genericArcs,0);assert.deepEqual(symbols.ranges,[[.2,.5]]);
+    await panel.getByRole('button',{name:'Select / move',exact:true}).click();
+    await clickWorld(4,2);
+    const orientation=()=>panel.locator('[data-symbol="door"] [data-door-orientation]').evaluate(g=>{
+      const m=g.transform.baseVal.consolidate().matrix;return [m.a,m.d,m.e,m.f];
+    });
+    const originalDoor=await panel.evaluate(p=>structuredClone(p.floor.walls[0].openings[0]));
+    assert.deepEqual(await orientation(),[1,1,0,0]);
+    await panel.getByRole('button',{name:'Flip hinge',exact:true}).click();
+    let mirror=await orientation();assert.deepEqual(mirror.slice(0,2),[-1,1]);assert.ok(Math.abs(mirror[2]-.9)<1e-6);
+    await panel.getByRole('button',{name:'Flip swing',exact:true}).click();
+    mirror=await orientation();assert.deepEqual(mirror.slice(0,2),[-1,-1]);
+    await panel.getByRole('button',{name:'Flip hinge',exact:true}).click();
+    assert.deepEqual(await orientation(),[1,-1,0,0]);
+    await panel.getByRole('button',{name:'Flip swing',exact:true}).click();
+    assert.deepEqual(await orientation(),[1,1,0,0]);
+    assert.deepEqual(await panel.evaluate(p=>{const {hinge_flipped,swing_flipped,...physical}=p.floor.walls[0].openings[0];return physical;}),originalDoor);
+    await panel.getByRole('button',{name:'Flip hinge',exact:true}).click();
+    await panel.getByRole('button',{name:'Flip swing',exact:true}).click();
+    assert.equal(await panel.getByRole('button',{name:'Flip hinge',exact:true}).getAttribute('aria-pressed'),'true');
+    assert.equal(await panel.getByRole('button',{name:'Flip swing',exact:true}).getAttribute('aria-pressed'),'true');
+    await panel.getByRole('button',{name:'Undo',exact:true}).click();
+    assert.equal(await panel.evaluate(p=>p.floor.walls[0].openings[0].swing_flipped),false);
+    await panel.getByRole('button',{name:'Redo',exact:true}).click();
+    assert.equal(await panel.evaluate(p=>p.floor.walls[0].openings[0].swing_flipped),true);
     await page.screenshot({path:'/tmp/bermuda-map-dev13-architectural.png'});
     await panel.getByRole('button',{name:'Select / move',exact:true}).click();
     await clickWorld(9,5);
@@ -329,6 +353,7 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await panel.evaluate(p=>p.save());
     assert.equal(await panel.evaluate(p=>p.data.map.scanners[0].group),'Switch pair');
     assert.equal(await panel.evaluate(p=>p.data.map.floors[0].walls[0].openings[1].kind),'window');
+    assert.deepEqual(await panel.evaluate(p=>{const o=p.data.map.floors[0].walls[0].openings[0];return [o.hinge_flipped,o.swing_flipped];}),[true,true]);
     await panel.evaluate(p=>{p.model=window.beforeGroups.map;p.data.map=window.beforeGroups.saved;p.selected=null;p.dirty=false;p.undoStack=[];p.redoStack=[];p.setTool('pan');});
     // Portable bundles use only authenticated existing APIs and rewrite uploaded image IDs.
     const portable=await page.evaluate(async()=>{
@@ -438,6 +463,9 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await mobile.getByRole('combobox',{name:'Drawing tool'}).selectOption('select');
     await touchPage.touchscreen.tap(doorPoint.x,doorPoint.y);
     assert.equal(await mobile.evaluate(p=>p.selected.kind),'opening');
+    await mobile.getByRole('button',{name:'Flip hinge',exact:true}).tap();
+    await mobile.getByRole('button',{name:'Flip swing',exact:true}).tap();
+    assert.deepEqual(await mobile.evaluate(p=>{const o=p.floor.walls[0].openings[0];return [o.hinge_flipped,o.swing_flipped];}),[true,true]);
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     assert.ok(await mobile.locator('.toolbar').evaluate(t=>t.scrollWidth<=t.clientWidth+1));
     assert.ok(await mobile.locator('header').evaluate(t=>t.scrollWidth<=t.clientWidth+1));
@@ -450,6 +478,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await touchPage.close();
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: compact grouped toolbar, contextual drawing state, shortcut save/undo/redo and focus, native text editing/viewer guards, architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: four door hinge/swing combinations, mirror undo/redo/save/touch, compact grouped toolbar, contextual drawing state, shortcut save/undo/redo and focus, native text editing/viewer guards, architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

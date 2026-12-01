@@ -567,6 +567,11 @@ export class BermudaMapView extends HTMLElement {
         field("Signal loss (dB)",item.loss,v=>this.change(()=>item.loss=v),"number",{min:0,max:60,step:.5}),
         el("label",{class:"field"},[el("span",{text:"Allow movement through"}),el("input",{type:"checkbox",checked:item.passable,onchange:event=>this.change(()=>item.passable=event.target.checked)})]),
         el("p",{class:"hint",text:"Signal loss replaces the wall loss here. Windows block movement by default; passable doors allow the tracker to follow room transitions. Values are effective estimates: tune or calibrate, not physical guarantees."}));
+      if((item.kind??(item.passable?"door":"window"))==="door")box.append(
+        el("div",{class:"row",role:"group","aria-label":"Door drawing direction"},[
+          button("Flip hinge",()=>this.change(()=>item.hinge_flipped=!item.hinge_flipped),{icon:"flipHinge","aria-pressed":String(!!item.hinge_flipped),class:item.hinge_flipped?"active":""}),
+          button("Flip swing",()=>this.change(()=>item.swing_flipped=!item.swing_flipped),{icon:"flipSwing","aria-pressed":String(!!item.swing_flipped),class:item.swing_flipped?"active":""})]),
+        el("p",{class:"hint",text:"Flip hinge swaps the two ends of this opening. Flip swing mirrors the arc across the wall. Drawing only: neither changes signal loss or movement permission."}));
     }else if(this.selected.kind==="room"){
       box.append(field("Name",item.name,v=>this.change(()=>item.name=v)),select([["","No HA area"],...this.data.areas.map(a=>[a.id,a.name])],item.area_id,v=>this.change(()=>item.area_id=v)));
     }else if(this.selected.kind==="target")return;

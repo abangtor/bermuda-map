@@ -126,3 +126,11 @@ The existing single Chromium smoke checks toolbar containment, contextual action
 live point state, scoped Save/Undo/Redo, focus retention, native form undo and viewer
 shortcut guards, plus existing touch drawing, layout and independent-scroll checks.
 No RF/data schema or access-control changes. Real HA and physical phones are unverified.
+
+## dev.15 door direction regression
+
+One focused backend test checks strict orientation booleans, legacy defaults and map
+round-trip retention for all four orientations, with identical radio/movement crossings.
+The existing Chromium smoke checks both flip controls, SVG transforms for all combinations,
+undo/redo, save persistence and touch interaction. Physical-phone/live HA testing remains
+unverified; no automatic deployment.

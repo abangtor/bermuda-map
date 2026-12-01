@@ -222,6 +222,9 @@ def validate_map(data):
                     raise ValueError("Opening start must precede end")
                 if not isinstance(op.get("passable", op.get("kind") != "window"), bool):
                     raise ValueError("Invalid opening")
+                for flag in ("hinge_flipped", "swing_flipped"):
+                    if not isinstance(op.get(flag, False), bool):
+                        raise ValueError("Door orientation must be boolean")
                 kind = op.get("kind", "door" if op.get("passable", True) else "window")
                 if kind not in ("door", "window", "opening"):
                     raise ValueError("Unknown opening type")
@@ -235,6 +238,8 @@ def validate_map(data):
                         "end": end,
                         "loss": number(op.get("loss", 2 if kind == "window" else 0), 0, 60),
                         "passable": op.get("passable", kind != "window"),
+                        "hinge_flipped": op.get("hinge_flipped", False),
+                        "swing_flipped": op.get("swing_flipped", False),
                     }
                 )
             out["walls"].append(
