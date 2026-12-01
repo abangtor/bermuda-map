@@ -2,7 +2,7 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.16.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.17.** The backend and bundled frontend are implemented.
 > Forty-two focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
@@ -166,7 +166,13 @@ In **Settings → Devices & services → Bermuda Map → Configure**, use:
   show the entry to regular signed-in users too. Changing either option updates registration.
 - **Show map controls sidebar by default**: choose whether the map's controls start expanded.
 
-The map toolbar also has **Hide controls / Show controls** for a temporary per-view override.
+All sidebar sections start **collapsed** on first use. Opening or closing them is
+remembered in this browser, including nested beacon settings and selected-object inspectors.
+The browser also remembers **Snap .25 m**, **Lock 45°**, and **Hide controls / Show controls**.
+These preferences are separate for each HA user and integration and override the default
+controls visibility locally. Clearing this site's browser data resets them. No map,
+location readings or unsaved drafts are persisted in browser storage. If storage is
+unavailable, editing still works but preferences cannot survive reloads.
 Hidden controls do not disable admin editing permissions. Sidebar scrolling is contained: the
 map, header and tools remain in place. Open sections and scroll position survive form edits.
 The standalone editor measures its available viewport height instead of relying on a parent's

@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.16
+# Implementation status — 0.1.0-dev.17
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,21 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Browser preferences in dev.17
+
+- All sidebar sections, nested beacon settings/help and selected-object inspectors start
+  collapsed on first use. Explicit expansion/collapse is respected on redraw and reload;
+  selecting objects or drawing doors no longer forces sections open.
+- Browser-local preferences restore section states, 0.25 m grid snap, 45° lock and
+  Show/Hide controls. Scoped to HA origin, authenticated user and config entry; the
+  read-only dashboard card neither reads nor writes the editor preferences.
+- Only UI preferences are persisted, never maps, images, live readings or drafts.
+  Malformed/blocked/quota-limited localStorage falls back safely. Clearing site storage
+  resets preferences. Backend map/solver options still require Save and remain server-side.
+- 42 focused checks and the desktop/emulated-touch browser smoke pass, including an
+  actual page reload, account/entry isolation, collapsed mobile defaults, preference
+  restoration and blocked/corrupt storage. No deployment or physical-phone claim.
 
 ## Sidebar usability in dev.16
 

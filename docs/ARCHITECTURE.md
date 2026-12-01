@@ -125,7 +125,9 @@ payload: up to 20 MiB image bytes and a 30 MiB JSON file. Geometry/settings are 
 images are uploaded through authenticated bounded HTTP, IDs are rewritten, then the map is saved
 with its expected revision. Failed imports clean up only newly uploaded, unreferenced images.
 Memory-only draft recovery uses a WeakMap keyed by connection and scoped to user + config entry;
-no browser persistent storage. Server revision changes require explicit recovery, not silent overwrite.
+no persistent draft storage. UI-only preferences (section states, grid snap, angle lock and
+controls visibility) use guarded localStorage scoped to HA origin/user/config entry,
+separate from map data and the read-only card. Server revision changes require explicit recovery, not silent overwrite.
 
 Authenticated HA HTTP views for image upload/read/export archives. Do NOT put floor plans under
 `/local` or ordinary unauthenticated static frontend paths. Validate MIME and magic bytes;

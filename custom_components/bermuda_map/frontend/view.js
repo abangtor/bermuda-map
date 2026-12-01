@@ -1,3 +1,4 @@
+import {preferenceKey, readPreferences, writePreferences} from "./preferences.js";
 import {calibrationProgress, drawCalibration} from "./calibration-ui.js";
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
 import {draw, drawOpening, svgNode, worldPoint, defaultView} from "./renderer.js";
@@ -20,7 +21,7 @@ export class BermudaMapView extends HTMLElement {
     this.addEventListener("keydown",event=>this.keyboardShortcut(event));
     this.dirty=false;this.snap=true;this.selected=null;this.view=null;this.error="";this.retry=null;
     this.editGeneration=0;this.saving=false;this.recoveryDraft=null;
-    this.controlsOverride=null;this.sidebarState=null;this.finishingDraft=false;this.lastDrawingClick=null;
+    this.preferences={open:{}};this.preferencesKey=null;this.controlsOverride=null;this.sidebarState=null;this.finishingDraft=false;this.lastDrawingClick=null;
     this.openingWidth=.9;this.groupSelection=new Set();this.scannerFilter="";this.wallCursor=null;this.wallControl=false;this.angleLock=false;this.touches=new Map();this.pinching=false;
     this.wallKey=event=>{if(event.key==="Control"&&this.wallCursor){this.wallControl=event.type==="keydown";this.drawWallPreview();}};
     this.wallBlur=()=>{this.openingCursor=null;this.wallCursor=null;this.wallControl=false;this.drawWallPreview();this.drawOpeningPreview();};
@@ -28,14 +29,14 @@ export class BermudaMapView extends HTMLElement {
   }
   set hass(value){
     const changed=this._hass?.user?.id!==value?.user?.id;
-    if(changed&&this._hass)forgetDraft(this._hass.connection);
+    if(changed&&this._hass){this.savePreferences();forgetDraft(this._hass.connection);}
     this._hass=value;
-    if(changed){this.groupSelection.clear();this.scannerFilter="";this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;this.controlsOverride=null;this.sidebarState=null;this.clearImages();this.render();}
+    if(changed){this.groupSelection.clear();this.scannerFilter="";this.authGeneration++;this.teardown();this.data=null;this.model=null;this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;this.controlsOverride=null;this.snap=true;this.angleLock=false;this.preferences={open:{}};this.preferencesKey=null;this.sidebarState=null;this.aside=null;this.clearImages();this.render();}
     if(this.isConnected&&!this.data&&!this.connecting)this.connect();
   }
   get hass(){return this._hass;}
   connectedCallback(){this.viewportCleanup?.();if(!this.readOnly)this.viewportCleanup=bindPanelViewport(this);window.addEventListener("beforeunload",this.beforeUnload);window.addEventListener("keydown",this.wallKey);window.addEventListener("keyup",this.wallKey);window.addEventListener("blur",this.wallBlur);if(this.hass&&!this.unsubscribe)this.connect();}
-  disconnectedCallback(){this.viewportCleanup?.();this.viewportCleanup=null;this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);window.removeEventListener("keydown",this.wallKey);window.removeEventListener("keyup",this.wallKey);window.removeEventListener("blur",this.wallBlur);this.wallBlur();this.teardown();this.clearImages();}
+  disconnectedCallback(){this.viewportCleanup?.();this.viewportCleanup=null;this.savePreferences();this.rememberDraft();window.removeEventListener("beforeunload",this.beforeUnload);window.removeEventListener("keydown",this.wallKey);window.removeEventListener("keyup",this.wallKey);window.removeEventListener("blur",this.wallBlur);this.wallBlur();this.teardown();this.clearImages();}
   acceptLive(live){this.live=live;this.calibrationReceived=performance.now();if(!live?.calibration||live.calibration.capturing)this.calPoint=null;}
   teardown(){this.touches.clear();this.drag=null;this.pinching=false;clearInterval(this.calTimer);this.calTimer=null;this.calPoint=null;this.unsubscribe?.();this.unsubscribe=null;clearTimeout(this.retry);this.retry=null;}
   clearImages(){for(const url of this.images.values())URL.revokeObjectURL(url);this.images.clear();}
@@ -44,7 +45,7 @@ export class BermudaMapView extends HTMLElement {
     try{
       const data=await this.hass.callWS({type:"bermuda_map/bootstrap"});
       if(!this.isConnected||authGeneration!==this.authGeneration)return;
-      this.data=data;if(!this.dirty)this.model=clone(data.map);this.acceptLive(data.live);this.error="";
+      this.data=data;this.loadPreferences();if(!this.dirty)this.model=clone(data.map);this.acceptLive(data.live);this.error="";
       if(this.admin&&!this.dirty){
         const draft=recoverDraft(this.hass.connection,this.hass.user.id,data.entry_id);
         if(draft){
@@ -136,16 +137,36 @@ export class BermudaMapView extends HTMLElement {
   }
   setTool(tool){this.openingCursor=null;if(tool!==this.tool&&["door","window"].includes(tool))this.openingWidth=tool==="window"?1.2:.9;this.wallCursor=null;this.lastDrawingClick=null;this.tool=tool;this.draft=[];this.selected=null;this.render();}
   get controlsVisible(){return !this.readOnly&&(this.controlsOverride??this.model?.options.show_editor_sidebar??true);}
+  loadPreferences(){
+    if(this.readOnly)return;
+    const key=preferenceKey(this.hass.user.id,this.data.entry_id);
+    if(this.preferencesKey===key)return;
+    this.preferencesKey=key;this.preferences=readPreferences(key);
+    this.snap=this.preferences.snap??true;this.angleLock=this.preferences.angleLock??false;
+    this.controlsOverride=this.preferences.controlsOverride??null;this.sidebarState=null;this.aside=null;
+  }
+  sidebarKey(detail){return detail.dataset.section??detail.querySelector("summary")?.textContent;}
+  savePreferences(){
+    if(!this.preferencesKey||this.readOnly)return;
+    const state=this.captureSidebar();
+    if(state)this.sidebarState=state;
+    this.preferences={open:state?.open??this.preferences.open,snap:this.snap,angleLock:this.angleLock};
+    if(typeof this.controlsOverride==="boolean")this.preferences.controlsOverride=this.controlsOverride;
+    writePreferences(this.preferencesKey,this.preferences);
+  }
   captureSidebar(){
     if(!this.aside?.isConnected)return this.sidebarState;
-    return {scroll:this.aside.scrollTop,open:Object.fromEntries([...this.aside.querySelectorAll("details")].map(d=>[d.querySelector("summary")?.textContent,d.open]))};
+    return {scroll:this.aside.scrollTop,open:{...this.preferences.open,...this.sidebarState?.open,
+      ...Object.fromEntries([...this.aside.querySelectorAll("details")].map(d=>[this.sidebarKey(d),d.open]))}};
   }
   restoreSidebar(state){
-    if(!this.aside||!state)return;
+    if(!this.aside)return;
+    const open={...this.preferences.open,...state?.open};
     for(const detail of this.aside.querySelectorAll("details")){
-      const key=detail.querySelector("summary")?.textContent;if(Object.hasOwn(state.open,key)&&!detail.hasAttribute("data-selection"))detail.open=state.open[key];
+      detail.open=open[this.sidebarKey(detail)]===true;
+      detail.addEventListener("toggle",()=>{if(this.aside?.contains(detail))this.savePreferences();});
     }
-    this.aside.scrollTop=state.scroll;
+    this.aside.scrollTop=state?.scroll??0;
   }
   async finishDraft(){
     if(this.finishingDraft||!this.admin)return;
@@ -193,7 +214,7 @@ export class BermudaMapView extends HTMLElement {
     header.append(el("h2",{text:this.config?.title??"Bermuda Map"}),el("label",{class:"floor-picker"},[el("span",{text:"Floor"}),floorSelect]));
     if(!this.readOnly){
       const headerActions=el("div",{class:"header-actions",role:"group","aria-label":"Map settings and save"});
-      headerActions.append(button(this.controlsVisible?"Hide controls":"Show controls",()=>{this.controlsOverride=!this.controlsVisible;this.render();},{"aria-expanded":String(this.controlsVisible)}));
+      headerActions.append(button(this.controlsVisible?"Hide controls":"Show controls",()=>{this.controlsOverride=!this.controlsVisible;this.savePreferences();this.render();},{"aria-expanded":String(this.controlsVisible)}));
       if(this.admin)headerActions.append(button(this.saving?"Saving…":this.dirty?"Save changes *":"Saved",()=>this.perform(()=>this.save()),{disabled:!this.dirty||this.saving,class:`save-action ${this.dirty?"unsaved":""}`,title:this.dirty?"Save changes (Ctrl/⌘ S)":"All changes saved"}),
         button("Reload",()=>this.perform(async()=>{if(!this.dirty||await this.confirm("Discard unsaved edits?")){this.dirty=false;this.undoStack=[];this.redoStack=[];this.recoveryDraft=null;forgetDraft(this.hass.connection);await this.refresh();}}),{disabled:this.saving,class:"header-icon"}));
       header.append(headerActions);
@@ -222,10 +243,10 @@ export class BermudaMapView extends HTMLElement {
       tools.append(el("div",{class:"tool-group edit-tools",role:"group","aria-label":"Edit history and snapping"},[
         button("Undo",()=>this.history("undo"),{disabled:!this.undoStack.length,class:"icon-only",title:"Undo (Ctrl/⌘ Z)"}),
         button("Redo",()=>this.history("redo"),{disabled:!this.redoStack.length,class:"icon-only",title:"Redo (Ctrl/⌘ Shift Z)"}),
-        el("label",{class:"snap-control",title:"Snap new points to a 0.25 metre grid"},[el("input",{type:"checkbox",checked:this.snap,onchange:event=>{this.snap=event.target.checked;}}),el("span",{text:"Snap .25 m"})]) ]));
+        el("label",{class:"snap-control",title:"Snap new points to a 0.25 metre grid"},[el("input",{type:"checkbox",checked:this.snap,onchange:event=>{this.snap=event.target.checked;this.savePreferences();}}),el("span",{text:"Snap .25 m"})]) ]));
       if(["wall","room","walkable","excluded","scale"].includes(this.tool)){
         const actions=el("div",{class:"drawing-actions",role:"group","aria-label":"Current drawing"});
-        if(this.tool==="wall")actions.append(button("Lock 45°",()=>{this.angleLock=!this.angleLock;this.render();},{icon:"angle","aria-pressed":String(this.angleLock),class:this.angleLock?"active":""}));
+        if(this.tool==="wall")actions.append(button("Lock 45°",()=>{this.angleLock=!this.angleLock;this.savePreferences();this.render();},{icon:"angle","aria-pressed":String(this.angleLock),class:this.angleLock?"active":""}));
         actions.append(this.draftCount=el("span",{class:"draft-count",text:`${this.draft.length} points`}),
           this.finishButton=button("Finish shape",()=>this.perform(()=>this.finishDraft()),{disabled:true,class:"draft-action primary-action"}),
           this.removePointButton=button("Remove last point",()=>{this.draft.pop();this.lastDrawingClick=null;this.render();},{disabled:true,class:"draft-action compact-action"}),
@@ -459,7 +480,7 @@ export class BermudaMapView extends HTMLElement {
     if(!this.aside)return;const state=this.captureSidebar();const aside=this.aside;aside.replaceChildren();
     this.liveStatus=el("div",{class:"status sidebar-status"});this.targetStatus=el("div",{class:"list"});aside.append(this.liveStatus);
     if(this.admin)this.buildSelection(aside);
-    aside.append(el("details",{...(!this.admin?{open:""}:{})},[el("summary",{text:"Live positions"}),this.targetStatus,
+    aside.append(el("details",{},[el("summary",{text:"Live positions"}),this.targetStatus,
       el("p",{class:"hint",text:"Approximate Bluetooth positions—not GPS. Dashed circles show model uncertainty, not a calibrated accuracy guarantee."})]));
     if(!this.admin){this.decorateSidebar();this.updateLive();this.restoreSidebar(state);return;}
     const settings=el("details",{},[el("summary",{text:"Floor & background"})]);
@@ -485,7 +506,7 @@ export class BermudaMapView extends HTMLElement {
         const id=this.floor.id;this.model.floors=this.model.floors.filter(f=>f.id!==id);this.model.scanners=this.model.scanners.filter(s=>s.floor_id!==id);this.model.targets=this.model.targets.filter(t=>t.floor_id!==id);this.floorId=this.model.floors[0].id;this.view=null;
       });
     }))]));aside.append(settings);
-    const scanners=el("details",{open:""},[el("summary",{text:"Scanners"})]);
+    const scanners=el("details",{},[el("summary",{text:"Scanners"})]);
     const available=this.unplacedScanners;
     if(!available.some(s=>s.id===this.scannerChoice))this.scannerChoice="";
     const picker=select([["",available.length?"Choose unplaced scanner":"All scanners placed"],...available.map(s=>[s.id,s.name])],this.scannerChoice,v=>{this.scannerChoice=v;this.setTool("scanner");});
@@ -522,12 +543,12 @@ export class BermudaMapView extends HTMLElement {
       el("details",{class:"help"},[el("summary",{text:"Grouping help"}),el("p",{class:"hint",text:"Tick nearby switches at one location, then Group selected. Search only filters the list; hidden selections remain included in the count and group actions. Clear selection to start again. Each scanner keeps its coordinates and calibration. Do not group different rooms or opposite sides of a wall. You need at least three independent, spread-out locations."})]));
 
     aside.append(scanners);
-    const openings=el("details",{...(["door","window"].includes(this.tool)?{open:""}:{})},[el("summary",{text:"Doors & windows"})]);
+    const openings=el("details",{},[el("summary",{text:"Doors & windows"})]);
     openings.append(el("div",{class:"row"},[button("Place door",()=>this.setTool("door"),{icon:"door"}),button("Place window",()=>this.setTool("window"),{icon:"window"})]),
       field("Opening width (m)",this.openingWidth,v=>{this.openingWidth=v;this.drawOpeningPreview();},"number",{min:.1,max:20,step:.1}),
       el("p",{class:"hint",text:"Choose a tool, then tap an existing wall. Openings snap onto that wall, replacing its signal loss. Doors allow movement by default; windows do not. Select an opening to edit its width, position, loss or movement rule."}));
     aside.append(openings);
-    const targets=el("details",{open:""},[el("summary",{text:"Tracked beacons"})]);
+    const targets=el("details",{},[el("summary",{text:"Tracked beacons"})]);
     for(const target of this.data.discovered.targets){
       const current=this.model.targets.find(t=>t.id===target.id);
       targets.append(el("label",{class:"field tracked-toggle"},[el("span",{text:target.name}),el("input",{type:"checkbox",checked:!!current,onchange:event=>this.change(()=>{
@@ -536,7 +557,7 @@ export class BermudaMapView extends HTMLElement {
       })})]));
     }
     for(const target of this.model.targets){
-      const box=el("details",{class:"target-settings"},[el("summary",{text:target.name}),field("Label",target.name,v=>this.change(()=>target.name=v)),
+      const box=el("details",{class:"target-settings","data-section":`target:${target.id}`},[el("summary",{text:target.name}),field("Label",target.name,v=>this.change(()=>target.name=v)),
         select([...(this.model.options.floor_loss_calibrated?[["auto","Automatic (calibrated)"]]:[]),...this.model.floors.map(f=>[f.id,f.name])],target.floor_id??"auto",v=>this.change(()=>target.floor_id=v==="auto"?null:v)),
         field("Color",target.color,v=>this.change(()=>target.color=v),"color"),
         field("Reference RSSI",target.reference_rssi,v=>this.change(()=>{target.reference_rssi=v;target.calibrated=false;}),"number"),
@@ -556,7 +577,7 @@ export class BermudaMapView extends HTMLElement {
     this.calStatus=el("pre",{class:"hint"});cal.append(this.calStatus);aside.append(cal);
     const opts=el("details",{},[el("summary",{text:"Solver & privacy"})]);
     for(const [key,value]of Object.entries(this.model.options)){
-      if(typeof value==="boolean")opts.append(el("label",{class:"field"},[el("span",{text:({allow_viewers:"Allow signed-in viewers",show_sidebar:"Show in HA sidebar (including admins)",show_editor_sidebar:"Show controls sidebar by default",floor_loss_calibrated:"Floor loss calibrated"})[key]??key}),el("input",{type:"checkbox",checked:value,onchange:event=>this.change(()=>{this.model.options[key]=event.target.checked;if(key==="show_editor_sidebar")this.controlsOverride=null;})})]));
+      if(typeof value==="boolean")opts.append(el("label",{class:"field"},[el("span",{text:({allow_viewers:"Allow signed-in viewers",show_sidebar:"Show in HA sidebar (including admins)",show_editor_sidebar:"Show controls sidebar by default",floor_loss_calibrated:"Floor loss calibrated"})[key]??key}),el("input",{type:"checkbox",checked:value,onchange:event=>this.change(()=>{this.model.options[key]=event.target.checked;if(key==="show_editor_sidebar"){this.controlsOverride=null;this.savePreferences();}})})]));
       else opts.append(field(({outside_margin:"Outside-map margin (%)",tracking_memory:"Tracking stability (s)",reacquire_updates:"Jump confirmation updates"})[key]??key,value,v=>this.change(()=>{this.model.options[key]=v;if(key==="outside_margin")this.view=null;}),"number",{step:["trail_length","reacquire_updates"].includes(key)?1:.25}));
     }
     opts.append(el("p",{class:"hint",text:"Tracking stability reduces jitter at the cost of response delay. Solid walls block movement; add passable door openings. Unreachable jumps need multiple fresh updates and show reacquiring instead of a false location. Wall material/loss controls radio attenuation separately."}));
@@ -591,7 +612,7 @@ export class BermudaMapView extends HTMLElement {
   }
   buildSelection(aside){
     const item=this.selectedObject();if(!item)return;
-    const box=el("details",{open:"","data-selection":""},[el("summary",{text:`Selected ${this.selected.kind}`})]);
+    const box=el("details",{"data-selection":""},[el("summary",{text:`Selected ${this.selected.kind}`})]);
     if(this.selected.kind==="scanner"){
       box.append(el("label",{class:"field"},[el("span",{text:"Scanner group"}),select([["","Independent"],...[...new Set(this.model.scanners.filter(s=>s.floor_id===item.floor_id&&s.group).map(s=>s.group))].map(g=>[g,g])],item.group??"",v=>this.change(()=>item.group=v))]));
       for(const key of ["name","x","y","z","offset"])box.append(field(({name:"Name",x:"X (m)",y:"Y (m)",z:"Height (m)",offset:"RSSI offset (dB)"})[key],item[key],v=>this.change(()=>item[key]=v),key==="name"?"text":"number",{step:.25}));

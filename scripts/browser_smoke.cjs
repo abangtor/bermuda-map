@@ -19,7 +19,7 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     };
     await page.route('http://bermuda-map.test/**',serve);
     await page.goto('http://bermuda-map.test/harness');
-    await page.evaluate(async () => {
+    const setup=async () => {
       await import('/panel.js');await import('/card.js');
       const scanners=[[1,1],[9,1],[1,7]].map(([x,y],i)=>({id:`scanner-${i}`,name:`Scanner ${i}`,floor_id:'ground',x,y,z:1.2,offset:0}));
       const map={schema_version:1,revision:0,name:'Synthetic',options:{max_age:15,resolution:.5,reference_rssi:-65,path_loss:2.5,beacon_height:1,noise:6,max_speed:2,tracking_memory:3,reacquire_updates:3,interval:2,entity_interval:10,trail_length:60,allow_viewers:false,floor_loss:12,floor_loss_calibrated:false},
@@ -40,7 +40,8 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
         return null;
       },connection:{subscribeMessage:async callback=>{callback(structuredClone(live));return ()=>{};}}};
       const panel=document.createElement('bermuda-map-panel');panel.hass=window.fakeHass;document.querySelector('#ha-panel').append(panel);
-    });
+    };
+    await page.evaluate(setup);
     const panel=page.locator('bermuda-map-panel');
     await panel.getByRole('heading',{name:'Bermuda Map',exact:true}).waitFor();
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -50,6 +51,52 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(viewport.page<=viewport.viewport+1,`Parent page overflows: ${JSON.stringify(viewport)}`);
     assert.equal(await panel.locator('svg [data-kind="scanner"]').count(),3);
     assert.equal(await panel.locator('svg [data-kind="target"]').count(),1);
+    // First visit collapses every section; actual reload restores browser preferences.
+    assert.equal(await panel.locator('aside details[open]').count(),0);
+    await panel.getByText('Scanners',{exact:true}).click();
+    await panel.locator('.snap-control input').uncheck();
+    await panel.getByRole('button',{name:'Wall',exact:true}).click();
+    await panel.getByRole('button',{name:'Lock 45°',exact:true}).click();
+    await panel.getByRole('button',{name:'Hide controls',exact:true}).click();
+    await page.reload();await page.evaluate(setup);
+    await panel.getByRole('heading',{name:'Bermuda Map',exact:true}).waitFor();
+    assert.equal(await panel.locator('aside').count(),0);
+    assert.equal(await panel.locator('.snap-control input').isChecked(),false);
+    assert.equal(await panel.evaluate(p=>p.angleLock),true);
+    await panel.getByRole('button',{name:'Show controls',exact:true}).click();
+    assert.equal(await panel.locator('aside details[open]').count(),1);
+    assert.equal(await panel.getByText('Scanners',{exact:true}).evaluate(s=>s.parentElement.open),true);
+    // Closing survives redraw and reconnect. Another account/entry starts clean.
+    await panel.getByText('Scanners',{exact:true}).click();
+    await panel.evaluate(p=>p.render());
+    assert.equal(await panel.locator('aside details[open]').count(),0);
+    await panel.evaluate(async p=>{
+      const original=p.hass;
+      p.hass={...original,user:{id:'other-admin'}};
+      await new Promise(r=>setTimeout(r,50));
+    });
+    assert.equal(await panel.evaluate(p=>p.snap),true);
+    assert.equal(await panel.locator('aside details[open]').count(),0);
+    await panel.evaluate(async p=>{p.hass=window.fakeHass;await new Promise(r=>setTimeout(r,50));});
+    assert.equal(await panel.evaluate(p=>p.snap),false);
+    const storageChecks=await panel.evaluate(async p=>{
+      const {readPreferences,writePreferences,preferenceKey}=await import('/preferences.js');
+      const different=readPreferences(preferenceKey(p.hass.user.id,'another-entry'));
+      const key=preferenceKey('corrupt','test');localStorage.setItem(key,'not json');
+      const corrupt=readPreferences(key);localStorage.removeItem(key);
+      const descriptor=Object.getOwnPropertyDescriptor(window,'localStorage');
+      Object.defineProperty(window,'localStorage',{configurable:true,get(){throw new Error('Blocked');}});
+      try{writePreferences('test',{snap:false});return {different,corrupt,blocked:readPreferences('test')};}
+      finally{Object.defineProperty(window,'localStorage',descriptor);}
+    });
+    assert.deepEqual(storageChecks,{different:{open:{}},corrupt:{open:{}},blocked:{open:{}}});
+    await panel.locator('.snap-control input').check();
+    await panel.getByRole('button',{name:'Wall',exact:true}).click();
+    await panel.getByRole('button',{name:'Lock 45°',exact:true}).click();
+    await panel.getByRole('button',{name:'Pan',exact:true}).click();
+    // Open only the sections used by the rest of this editing smoke.
+    await panel.getByText('Scanners',{exact:true}).click();
+    await panel.getByText('Doors & windows',{exact:true}).click();
     // Top controls fit the viewport without a horizontally scrolling toolbar.
     assert.equal(await panel.locator('.drawing-actions').count(),0);
     assert.ok(await panel.locator('.toolbar').evaluate(t=>t.scrollWidth<=t.clientWidth+1));
@@ -217,7 +264,10 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.equal(await panel.locator('.cal-guide').isVisible(),false);
     await panel.getByRole('button',{name:'Wall',exact:true}).click();
     async function clickWorld(x,y,double=false){const point=await panel.locator('svg.map-svg').evaluate((svg,[x,y])=>{
-      const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);if(double)await page.mouse.dblclick(point.x,point.y);else await page.mouse.click(point.x,point.y);}
+      const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);if(double)await page.mouse.dblclick(point.x,point.y);else await page.mouse.click(point.x,point.y);
+      const inspector=panel.locator('details[data-selection]');
+      if(await inspector.count()&&!await inspector.evaluate(d=>d.open))await inspector.locator('summary').click();
+    }
     await clickWorld(2,2);
     assert.equal(await panel.getByRole('button',{name:'Remove last point',exact:true}).isEnabled(),true);
     assert.equal(await panel.getByRole('button',{name:'Cancel drawing',exact:true}).isEnabled(),true);
@@ -448,6 +498,8 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     },mobileData);
     const mobile=touchPage.locator('bermuda-map-panel');
     await mobile.getByRole('combobox',{name:'Drawing tool'}).waitFor();
+    assert.equal(await mobile.locator('aside details[open]').count(),0);
+    await mobile.getByText('Scanners',{exact:true}).tap();
     await mobile.getByRole('searchbox',{name:'Search scanners',exact:true}).fill('Scanner 0');
     const touchCheck=mobile.getByRole('checkbox',{name:'Group Scanner 0',exact:true});
     await touchCheck.tap();
@@ -513,6 +565,7 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     await mobile.getByRole('combobox',{name:'Drawing tool'}).selectOption('select');
     await touchPage.touchscreen.tap(doorPoint.x,doorPoint.y);
     assert.equal(await mobile.evaluate(p=>p.selected.kind),'opening');
+    await mobile.locator('details[data-selection] > summary').tap();
     await mobile.getByRole('button',{name:'Flip hinge',exact:true}).tap();
     await mobile.getByRole('button',{name:'Flip swing',exact:true}).tap();
     assert.deepEqual(await mobile.evaluate(p=>{const o=p.floor.walls[0].openings[0];return [o.hinge_flipped,o.swing_flipped];}),[true,true]);
@@ -528,6 +581,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await touchPage.close();
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: 35-scanner sidebar search/filter/hidden-selection/actions/long-name containment and touch controls, first-position inspector, four door hinge/swing combinations, mirror undo/redo/save/touch, compact grouped toolbar, contextual drawing state, shortcut save/undo/redo and focus, native text editing/viewer guards, architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: collapsed defaults, persisted section/snap/angle/controls across real reload, account/entry isolation, corrupt/blocked storage fallback, collapsed mobile defaults; 35-scanner sidebar search/filter/hidden-selection/actions/long-name containment and touch controls, first-position inspector, four door hinge/swing combinations, mirror undo/redo/save/touch, compact grouped toolbar, contextual drawing state, shortcut save/undo/redo and focus, native text editing/viewer guards, architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
