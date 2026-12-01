@@ -2,13 +2,17 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.12.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.13.** The backend and bundled frontend are implemented.
 > Forty-one focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
 > The dev.9 wall-aware tracking update has focused local checks but has not been deployed automatically.
 > Actual browser rendering, physical positioning and full lifecycle/permission acceptance remain unverified.
 > This is not a production accuracy or compatibility guarantee. See [status](docs/STATUS.md).
+
+Doors and windows use architectural SVG symbols: door leaves/swing arcs and framed
+double-line glazing, with true wall gaps and matching placement previews. Door swing
+is a drawing convention; signal-loss and movement settings stay independent.
 
 ## Features
 

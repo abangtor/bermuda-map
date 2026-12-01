@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.12
+# Implementation status — 0.1.0-dev.13
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,19 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Architectural opening symbols in dev.13
+
+- Shared panel/card SVG renderer now cuts genuine transparent gaps in wall geometry.
+  Doors show jambs, a leaf, hinge and quarter-circle swing; windows show a frame and
+  parallel glazing lines. Symbols follow each segment's angle, width and thickness;
+  line weights remain readable while zooming. Selected openings retain highlighting.
+- Placement previews use the same symbols (red when overlapping); touch hit corridors,
+  select/drag/resize, undo and legacy imports remain supported without a data migration.
+- Door swing is a visual convention only, not measured door state or a movement-rule
+  change. Existing attenuation/passability settings and positioning are unchanged.
+- Focused offline checks and synthetic desktop/touch Chromium regression passed;
+  no deployment or actual HA/physical-phone rendering claim.
 
 ## Scanner groups and usable openings in dev.12
 

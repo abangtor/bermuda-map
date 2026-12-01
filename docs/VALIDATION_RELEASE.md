@@ -111,3 +111,11 @@ legacy doors, and overlap rejection. The single synthetic browser smoke exercise
 through checkboxes/dialog, door/window placement on a polyline, width/loss editing, dragging,
 delete/undo/save, plus actual browser-emulated touch placement and selection. It retains the
 existing mobile/scroll/calibration checks. No HA deployment or physical RF acceptance performed.
+
+## dev.13 architectural symbol regression
+
+The single Chromium smoke checks swing/leaf geometry, double glazing/frame, actual
+wall gaps, vertical/diagonal orientation, legacy opening fallback, matching previews,
+selection/drag/resize/undo, and touch placement. Shared renderer covers panel and card.
+No external assets, schema migration, RF or access-control changes. Actual HA and
+physical-phone rendering are not verified by the synthetic smoke.

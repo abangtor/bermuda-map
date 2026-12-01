@@ -252,12 +252,35 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.deepEqual(await panel.evaluate(p=>p.model.scanners.slice(0,2).map(s=>s.group)),['Switch pair','Switch pair']);
     await panel.getByRole('button',{name:'Door',exact:true}).click();
     await moveWorld(4,2);
-    assert.equal(await panel.locator('[data-opening-preview]').count(),1);
+    assert.equal(await panel.locator('[data-opening-preview] [data-door-swing]').count(),1);
     await clickWorld(4,2);
     assert.equal(await panel.evaluate(p=>p.floor.walls[0].openings[0].passable),true);
     await panel.getByRole('button',{name:'Window',exact:true}).click();
     await clickWorld(9,5);
     assert.deepEqual(await panel.evaluate(p=>{const o=p.floor.walls[0].openings[1];return [o.kind,o.segment,o.loss,o.passable];}),['window',1,2,false]);
+    // Architectural ink follows true width and wall orientation; floor image gaps are
+    // geometry cuts, not opaque background-coloured strokes. No map migration needed.
+    assert.equal(await panel.locator('[data-kind="opening"] [data-door-swing]').count(),1);
+    assert.equal(await panel.locator('[data-kind="opening"] [data-door-leaf]').count(),1);
+    assert.equal(await panel.locator('[data-kind="opening"] [data-window-frame]').count(),1);
+    assert.equal(await panel.locator('[data-kind="opening"] [data-window-glazing]').count(),2);
+    assert.equal(await panel.locator('[data-kind="wall"] [data-wall-solid]').count(),4);
+    const symbols=await panel.evaluate(async p=>{
+      const {drawOpening,solidWallRanges}=await import('/renderer.js');
+      const wall=p.floor.walls[0];
+      const windowNode=p.svg.querySelector('[data-symbol="window"]');
+      const legacy=drawOpening({...wall,points:[[5,5],[2,2]]},{segment:0,start:0,end:.5,loss:2,passable:false});
+      const generic=drawOpening(wall,{segment:0,start:0,end:.1,kind:'opening',loss:0,passable:true});
+      return {rotation:windowNode.getAttribute('transform'),width:Number(windowNode.querySelector('rect').getAttribute('width')),
+        legacyKind:legacy.dataset.symbol,legacyRotation:legacy.getAttribute('transform'),
+        genericArcs:generic.querySelectorAll('[data-door-swing]').length,
+        ranges:solidWallRanges({openings:[{segment:0,start:.5,end:.7},{segment:0,start:0,end:.2},{segment:0,start:.7,end:1}]},0)};
+    });
+    assert.ok(symbols.rotation.endsWith('rotate(90)'));
+    assert.ok(Math.abs(symbols.width-1.2)<1e-8);
+    assert.equal(symbols.legacyKind,'window');assert.ok(symbols.legacyRotation.endsWith('rotate(-135)'));
+    assert.equal(symbols.genericArcs,0);assert.deepEqual(symbols.ranges,[[.2,.5]]);
+    await page.screenshot({path:'/tmp/bermuda-map-dev13-architectural.png'});
     await panel.getByRole('button',{name:'Select / move',exact:true}).click();
     await clickWorld(9,5);
     assert.equal(await panel.evaluate(p=>p.selected.kind),'opening');
@@ -394,6 +417,6 @@ const frontend = path.resolve(__dirname, '../custom_components/bermuda_map/front
     assert.ok(await touchPage.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await touchPage.close();
     assert.deepEqual(errors,[]);
-    console.log('Synthetic browser smoke passed: receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
+    console.log('Synthetic browser smoke passed: architectural SVG door swing/leaves, framed double glazing, real wall cuts, rotated/legacy symbols, matching previews, receiver grouping, door/window place/edit/drag/undo/save and touch placement, calibration ready/countdown/confirmation/retry, panel/card render, shape editing, save race/undo, navigation recovery, portable backgrounds, live wall preview/Ctrl angle snap, double-click/Enter finish, auto-height/padded HA wrapper, header resize, independent scrolling, icons, collapsible controls, mobile layout, real emulated-touch pinch/pan/cancel, angle lock, point removal, touch drawing, portrait/landscape containment, card sizing isolation. Not an actual HA runtime test.');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,6 @@
 import {calibrationProgress, drawCalibration} from "./calibration-ui.js";
 import {clone, command, imageBlob, upload, download, el, button, select, field} from "./api.js";
-import {draw, svgNode, worldPoint, defaultView} from "./renderer.js";
+import {draw, drawOpening, svgNode, worldPoint, defaultView} from "./renderer.js";
 import {styles} from "./styles.js";
 import {placeOpening, openingMetrics, resizeOpening} from "./openings.js";
 import {wallEndpoint} from "./drawing.js";
@@ -253,9 +253,8 @@ export class BermudaMapView extends HTMLElement {
     if(!this.admin||!this.openingCursor||!["door","window"].includes(this.tool))return;
     const hit=this.openingAt(this.openingCursor),matrix=this.svg.getScreenCTM();
     if(!hit||hit.distance*Math.hypot(matrix.a,matrix.b)>28)return;
-    const {wall,opening}=hit,a=wall.points[opening.segment],b=wall.points[opening.segment+1];
-    const start=a.map((v,i)=>v+(b[i]-v)*opening.start),end=a.map((v,i)=>v+(b[i]-v)*opening.end);
-    this.svg.append(svgNode("line",{"data-opening-preview":"","pointer-events":"none",x1:start[0],y1:start[1],x2:end[0],y2:end[1],stroke:hit.overlap?"#ed6d7e":this.tool==="window"?"#67c7ff":"#39cba4","stroke-width":Math.max(.2,wall.thickness+.08),"stroke-opacity":.8}));
+    const preview=drawOpening(hit.wall,hit.opening,{preview:true,invalid:hit.overlap});
+    preview.setAttribute("data-opening-preview","");this.svg.append(preview);
   }
   openingAt(event){
     return placeOpening(this.floor.walls,worldPoint(this.svg,event),this.openingWidth,this.tool);
@@ -265,6 +264,7 @@ export class BermudaMapView extends HTMLElement {
     const scale=matrix?Math.hypot(matrix.a,matrix.b):1;
     if(!hit||hit.distance*scale>28)throw new Error("Tap closer to a wall to place the opening");
     if(hit.overlap)throw new Error("An opening already occupies this part of the wall");
+    this.openingCursor=null;
     this.change(()=>{hit.wall.openings.push(hit.opening);this.selected={kind:"opening",id:hit.wall.id,opening:hit.wall.openings.length-1};});this.revealSelection();
   }
   hit(event){const node=event.target.closest?.("[data-kind]");return node?{kind:node.dataset.kind,id:node.dataset.id,...(node.dataset.opening!==undefined?{opening:Number(node.dataset.opening)}:{}),...(node.dataset.vertex!==undefined?{vertex:Number(node.dataset.vertex)}:{})}:null;}

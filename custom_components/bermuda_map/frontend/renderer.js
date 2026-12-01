@@ -7,6 +7,39 @@ export function svgNode(tag, attrs = {}, text) {
 }
 const points = ps => ps.map(p => p.join(",")).join(" ");
 const title = (node, label) => { node.append(svgNode("title", {}, label)); return node; };
+// Architectural symbols in wall-local metres. Swing is a symbol, not door state.
+export function drawOpening(wall,opening,{selected=false,touch=false,preview=false,invalid=false}={}){
+  const a=wall.points[opening.segment],b=wall.points[opening.segment+1];
+  const dx=b[0]-a[0],dy=b[1]-a[1],width=(opening.end-opening.start)*Math.hypot(dx,dy);
+  const kind=opening.kind??(opening.passable?"door":"window"),depth=Math.max(.12,wall.thickness),half=depth/2;
+  const color=invalid?"#ed6d7e":selected?"#fff":kind==="window"?"#67c7ff":opening.passable?"#39cba4":"#f9b24c";
+  const group=svgNode("g",{"data-symbol":kind,transform:`translate(${a[0]+dx*opening.start} ${a[1]+dy*opening.start}) rotate(${Math.atan2(dy,dx)*180/Math.PI})`,...(preview?{"pointer-events":"none",opacity:.75}:{})});
+  group.append(svgNode("title",{},`${kind}: ${width.toFixed(2)} m · ${opening.loss} dB · ${opening.passable?"passable":"blocks movement"}`));
+  const line=(tag,attrs)=>svgNode(tag,{fill:"none",stroke:color,"stroke-width":1.6,"vector-effect":"non-scaling-stroke",...attrs});
+  // A broad transparent hit corridor keeps selection and dragging easy on phones.
+  if(!preview)group.append(svgNode("line",{"data-opening-hit":"",x1:0,y1:0,x2:width,y2:0,stroke:"transparent","stroke-width":touch?32:14,"vector-effect":"non-scaling-stroke","pointer-events":"stroke"}));
+  const ink=svgNode("g",{"data-opening-ink":"","pointer-events":"none"});
+  if(selected)ink.append(line("line",{x1:0,y1:0,x2:width,y2:0,"stroke-width":8,"stroke-opacity":.18}));
+  for(const x of [0,width])ink.append(line("line",{x1:x,y1:-half-.04,x2:x,y2:half+.04,"stroke-width":2.5}));
+  if(kind==="door"){
+    ink.append(line("line",{x1:0,y1:0,x2:width,y2:0,"stroke-opacity":.45,"stroke-width":1,"stroke-dasharray":"4 4"}));
+    const leaf=Math.min(.045,width/10);
+    ink.append(line("path",{"data-door-leaf":"",d:`M 0 0 L 0 ${width} L ${leaf} ${width} L ${leaf} 0 Z`}));
+    ink.append(line("path",{"data-door-swing":"",d:`M ${width} 0 A ${width} ${width} 0 0 1 0 ${width}`,"stroke-width":1,"stroke-opacity":.8}));
+    ink.append(svgNode("circle",{cx:0,cy:0,r:.035,fill:color}));
+  }else if(kind==="window"){
+    ink.append(line("rect",{"data-window-frame":"",x:0,y:-half,width,height:depth}));
+    for(const y of [-half*.35,half*.35])ink.append(line("line",{"data-window-glazing":"",x1:0,y1:y,x2:width,y2:y,"stroke-width":1}));
+  }else ink.append(line("line",{x1:0,y1:0,x2:width,y2:0,"stroke-dasharray":"4 4","stroke-width":1}));
+  group.append(ink);return group;
+}
+// Real transparent wall gaps preserve floor-plan images, unlike painted-over lines.
+export function solidWallRanges(wall,segment){
+  const cuts=wall.openings.filter(o=>o.segment===segment).sort((a,b)=>a.start-b.start);
+  const ranges=[];let cursor=0;
+  for(const o of cuts){if(o.start>cursor)ranges.push([cursor,o.start]);cursor=Math.max(cursor,o.end);}
+  if(cursor<1)ranges.push([cursor,1]);return ranges;
+}
 export function defaultView(model,floor){
   const margin=(model.options.outside_margin??0)/100;
   return [-floor.width*margin-.5,-floor.height*margin-.5,
@@ -45,17 +78,17 @@ export function draw(svg, model, floor, live, config = {}) {
   for (const wall of floor.walls) {
     const group = svgNode("g", {"data-kind": "wall", "data-id": wall.id});
     if(touch)group.append(svgNode("polyline",{points:points(wall.points),fill:"none",stroke:"transparent","stroke-width":22,"vector-effect":"non-scaling-stroke","pointer-events":"stroke"}));
-    group.append(title(svgNode("polyline", {points: points(wall.points), fill: "none", stroke: config.selected?.kind === "wall" && config.selected.id === wall.id ? "#fff" : "#afbbc9",
-      "stroke-width": Math.max(.08,wall.thickness), "stroke-linejoin": "round"}), `${wall.material}: ${wall.loss} dB`));
-    for (const [index,opening] of wall.openings.entries()) {
-      const a = wall.points[opening.segment], b = wall.points[opening.segment+1];
-      const start = a.map((v,i) => v + (b[i]-v)*opening.start), end = a.map((v,i) => v + (b[i]-v)*opening.end);
-      const kind=opening.kind??(opening.passable?"door":"window");
+    const wallColor=config.selected?.kind==="wall"&&config.selected.id===wall.id?"#fff":"#afbbc9";
+    for(let segment=0;segment<wall.points.length-1;segment++){
+      const a=wall.points[segment],b=wall.points[segment+1];
+      for(const [start,end] of solidWallRanges(wall,segment))group.append(title(svgNode("line",{
+        "data-wall-solid":"",x1:a[0]+(b[0]-a[0])*start,y1:a[1]+(b[1]-a[1])*start,
+        x2:a[0]+(b[0]-a[0])*end,y2:a[1]+(b[1]-a[1])*end,
+        stroke:wallColor,"stroke-width":Math.max(.08,wall.thickness),"stroke-linecap":"butt"}),`${wall.material}: ${wall.loss} dB`));
+    }
+    for(const [index,opening] of wall.openings.entries()){
       const op=svgNode("g",{"data-kind":"opening","data-id":wall.id,"data-opening":index});
-      const selected=config.selected?.kind==="opening"&&config.selected.id===wall.id&&config.selected.opening===index;
-      op.append(svgNode("line",{x1:start[0],y1:start[1],x2:end[0],y2:end[1],stroke:"transparent","stroke-width":touch?32:14,"vector-effect":"non-scaling-stroke","pointer-events":"stroke"}));
-      op.append(title(svgNode("line", {x1:start[0],y1:start[1],x2:end[0],y2:end[1],stroke:selected?"#fff":kind==="window"?"#67c7ff":opening.passable?"#39cba4":"#f9b24c","stroke-width":Math.max(.15,wall.thickness+.04),...(kind==="window"?{"stroke-dasharray":".12 .06"}:{})}),`${kind}: ${opening.loss} dB · ${opening.passable?"passable":"blocks movement"}`));
-      group.append(op);
+      op.append(drawOpening(wall,opening,{touch,selected:config.selected?.kind==="opening"&&config.selected.id===wall.id&&config.selected.opening===index}));group.append(op);
     }
     svg.append(group);
   }
