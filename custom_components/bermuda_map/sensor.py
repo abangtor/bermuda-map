@@ -2,6 +2,7 @@
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 
 from .const import DOMAIN
@@ -20,15 +21,29 @@ OUTPUTS = {
 async def async_setup_entry(hass, entry, async_add_entities):
     runtime = entry.runtime_data
     created = set()
+    registry = er.async_get(hass)
 
     @callback
     def add_targets():
         entities = []
         for target in runtime.model["targets"]:
             if target["id"] not in created:
-                entities.extend(
-                    PositionSensor(runtime, target, kind) for kind in OUTPUTS
-                )
+                for kind in OUTPUTS:
+                    sensor = PositionSensor(runtime, target, kind)
+                    # Upgrade the old opt-in default only for selected targets. Never
+                    # override a user's explicit disable or another entry's entities.
+                    entity_id = registry.async_get_entity_id(
+                        "sensor", DOMAIN, sensor.unique_id
+                    )
+                    if entity_id is not None:
+                        registered = registry.async_get(entity_id)
+                        if (
+                            registered.config_entry_id == entry.entry_id
+                            and registered.disabled_by
+                            == er.RegistryEntryDisabler.INTEGRATION
+                        ):
+                            registry.async_update_entity(entity_id, disabled_by=None)
+                    entities.append(sensor)
                 created.add(target["id"])
         if entities:
             async_add_entities(entities)
@@ -41,7 +56,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class PositionSensor(SensorEntity):
     _attr_has_entity_name = True
     _attr_should_poll = False
-    _attr_entity_registry_enabled_default = False
+    _attr_entity_registry_enabled_default = True
 
     def __init__(self, runtime, target, kind):
         self.runtime = runtime

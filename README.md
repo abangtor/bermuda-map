@@ -2,7 +2,7 @@
 
 **Wall-aware indoor Bluetooth positioning and a floor-plan editor, entirely inside Home Assistant.**
 
-> **Development build: 0.1.0-dev.17.** The backend and bundled frontend are implemented.
+> **Development build: 0.1.0-dev.18.** The backend and bundled frontend are implemented.
 > Forty-two focused synthetic checks, Python/JavaScript syntax checks, one synthetic browser smoke,
 > GitHub CI and Marketplace/HACS/Hassfest validation pass.
 > **Prior dev.2 backend verified in actual HA:** setup, Bermuda connection, diagnostics and panel/bootstrap registration.
@@ -41,7 +41,7 @@ under **Selected opening** to mirror either direction. Save changes to persist i
 - Multiple floors, explicit floor assignment, guarded automatic floor selection.
 - Optional bounded off-map inference, with actual negative/>100% X/Y estimates when enabled.
 - Live RSSI matrix, scanner freshness overlay, residual diagnostics, source recovery/Repairs.
-- Six optional output sensors per target: position/status, area, quality, uncertainty, **Position X (%)** and **Position Y (%)**.
+- Six enabled-by-default output sensors per selected target: position/status, area, quality, uncertainty, **Position X (%)** and **Position Y (%)**.
 - Authenticated private image and location APIs; admin-only edits. Viewer sharing is opt-in.
 
 **No external server, App/add-on, MQTT broker, cloud account, CDN, npm build or extra card download.**
@@ -194,8 +194,8 @@ Each configured tracking target gains **Position X** and **Position Y**, in `%`:
   the pan/zoom viewport or any individual room. Automatic-floor targets use the inferred floor.
 - Missing, stale or unknown-floor positions are unavailable, not an invented `0%`.
 
-These are two separate HA sensors per tracked device. Like the other location outputs, they are
-**disabled by default** for privacy; enable the desired sensors on the target's HA device page.
+These are two separate HA sensors per tracked device. All six outputs are **enabled by
+default** when you select the device in **Tracked beacons** and save.
 By default the positioning engine remains floor-constrained. For off-map inference, configure
 **Outside-map search margin (%)** (experimental) in integration options or Solver & privacy:
 
@@ -231,9 +231,13 @@ them with active signed-in users. All edits/uploads/imports/calibration remain a
 Raw readings are delivered through authenticated live messages, not Recorder attributes.
 Result age is rechecked at delivery time, including solver/queue delays; expired results lose
 their coordinates, area and trail instead of looking fresh.
-All output sensors are **disabled by default**: enable only those you want exposed to ordinary
-HA entity consumers/automations. The map works without enabling any of them.
-HA entity permissions/exposure still apply to sensors that you explicitly enable.
+Selecting a beacon in **Tracked beacons** and saving creates six **enabled-by-default**
+output sensors. On upgrade/reselection, existing sensors disabled by the integration's old
+opt-in default are enabled automatically; entities explicitly disabled by a user remain disabled.
+Unselected devices do not get new sensors. Deselecting a beacon stops its tracking; existing
+sensor entities remain registered but become unavailable. The map still works with sensors
+manually disabled. HA entity permissions, Recorder and exposure settings apply independently
+of the map's viewer policy; review these for location privacy.
 
 Unsaved drafts survive sidebar navigation in memory on the same authenticated connection.
 Drafts are scoped to the user and integration entry, never written to localStorage/sessionStorage,

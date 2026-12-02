@@ -188,13 +188,17 @@ only after admin confirmation and is reversible to the previous coefficient set.
 
 ## Entity and recorder policy
 
-Six optional outputs/target: position/status with x/y/floor attributes, area, quality,
+Six enabled-by-default outputs/selected target: position/status with x/y/floor attributes, area, quality,
 uncertainty, X percent and Y percent. No source-matrix entities; raw RSSI is websocket-only. Stable unique IDs derive from
 integration ID + logical target ID + output type. Register source linkage without exposing raw
 MACs in default diagnostics. Coordinates are not GPS and must not be stuffed into a map tracker.
 Only update on meaningful changes / configurable intervals; avoid unbounded trail attributes.
-Location entity access follows HA entity permissions; default creation/enablement must not leak
-restricted location data to voice assistants or dashboards unintentionally.
+Location entity access follows HA entity permissions independently of panel viewer policy.
+Selecting/saving a tracked beacon creates all six outputs enabled by default (dev.18).
+Existing INTEGRATION-disabled outputs for selected targets are enabled on setup/first selection;
+USER/CONFIG_ENTRY/DEVICE disables are preserved. Unselected targets are not migrated or newly
+created. Deselecting makes registered outputs unavailable; it does not delete registry entries.
+HA exposure and Recorder settings remain under the operator's control.
 
 ## dev.3 editor and coordinate-output contract
 
@@ -216,7 +220,7 @@ fallback handles small pointer jitter, and concurrent finish dialogs are guarded
 `x_percent` / `y_percent` use the actual position's floor ID. `100*x/width`, `100*y/height`,
 rounded to two decimal places; no 0–100 clamp, no [-100,200] rescaling, no browser-viewport dependence.
 Nonfinite, absent, stale or unknown-floor values return no coordinate. These outputs use native
-unit `%`, no device class imposing a range, and retain disabled-by-default location privacy.
+unit `%`, no device class imposing a range, and since dev.18 follow the selected-beacon enabled-by-default policy.
 The solver's search remains floor-constrained; format support for negative/>100 coordinates
 must not be advertised as actual outside-floor localization.
 

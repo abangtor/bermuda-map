@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.17
+# Implementation status — 0.1.0-dev.18
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,18 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Selected-beacon sensor defaults in dev.18
+
+- Selected/saved tracked beacons create all six result sensors enabled by default.
+- Upgrade/first-selection migration enables only outputs disabled by the integration's
+  former default, belonging to this config entry and a currently selected target.
+  User-disabled and other disable reasons remain untouched, as do unselected targets.
+- Removing a target stops tracking and makes its existing entities unavailable; no entity
+  deletion or live deployment is performed. Sensor permissions/Recorder/exposure remain HA policy.
+- 43 focused checks pass, including synthetic platform checks for defaults, scoped migration, dynamic selection,
+  no duplicate entities, explicit user disables and unsubscribe cleanup. Live HA migration
+  remains unverified until the operator updates/reloads.
 
 ## Browser preferences in dev.17
 
