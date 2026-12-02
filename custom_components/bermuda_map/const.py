@@ -1,6 +1,6 @@
 """Shared integration defaults and limits."""
 
-VERSION = "0.1.0-dev.18"
+VERSION = "0.1.0-dev.19"
 STATIC_URL = f"/bermuda_map_static/{VERSION}"
 DOMAIN = "bermuda_map"
 SOURCE_DOMAIN = "bermuda"

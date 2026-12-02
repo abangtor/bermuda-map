@@ -13,8 +13,6 @@ OUTPUTS = {
     "area": "Area",
     "quality": "Quality",
     "uncertainty": "Uncertainty",
-    "x_percent": "Position X",
-    "y_percent": "Position Y",
 }
 
 
@@ -22,6 +20,16 @@ async def async_setup_entry(hass, entry, async_add_entities):
     runtime = entry.runtime_data
     created = set()
     registry = er.async_get(hass)
+    # Retire only this platform's legacy percentage entities, including targets
+    # no longer selected. Renamed entity_ids do not affect the unique-id match.
+    for registered in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (
+            registered.domain == "sensor"
+            and registered.platform == DOMAIN
+            and registered.unique_id.startswith(f"{entry.entry_id}_")
+            and registered.unique_id.endswith(("_x_percent", "_y_percent"))
+        ):
+            registry.async_remove(registered.entity_id)
 
     @callback
     def add_targets():
@@ -73,12 +81,6 @@ class PositionSensor(SensorEntity):
             manufacturer="Bermuda Map",
             model="Indoor Bluetooth target",
         )
-        if kind in ("x_percent", "y_percent"):
-            self._attr_native_unit_of_measurement = "%"
-            self._attr_suggested_display_precision = 2
-            self._attr_icon = (
-                "mdi:axis-x-arrow" if kind == "x_percent" else "mdi:axis-y-arrow"
-            )
         if kind == "uncertainty":
             self._attr_native_unit_of_measurement = "m"
         self._attr_entity_category = (
@@ -96,17 +98,11 @@ class PositionSensor(SensorEntity):
         target_exists = self.runtime.source_ok and any(
             t["id"] == self.target_id for t in self.runtime.model["targets"]
         )
-        if self.kind in ("x_percent", "y_percent"):
-            return target_exists and self.native_value is not None
         return target_exists
 
     @property
     def native_value(self):
         position = self.runtime.position_for(self.target_id)
-        if self.kind in ("x_percent", "y_percent"):
-            return position_percent(
-                position, self.runtime.model["floors"], self.kind[0]
-            )
         return (
             position.get("status", "no_data")
             if self.kind == "position"
@@ -115,34 +111,28 @@ class PositionSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        if self.kind in ("x_percent", "y_percent"):
-            p = self.runtime.position_for(self.target_id)
-            return {
-                "floor_id": p.get("floor_id"),
-                "position_status": p.get("status"),
-                "axis": self.kind[0],
-                "origin": "top_left",
-                "outside_map": p.get("outside_map"),
-                "map_revision": p.get("map_revision"),
-            }
         if self.kind != "position":
             return None
         p = self.runtime.position_for(self.target_id)
         return {
-            key: p.get(key)
-            for key in (
-                "x",
-                "y",
-                "floor_id",
-                "area_id",
-                "age",
-                "contributors",
-                "uncertainty",
-                "map_revision",
-                "outside_map",
-                "tracking_state",
-                "walls_used",
-                "wall_loss_max",
-                "recovery_updates",
-            )
+            "x": p.get("x"),
+            "y": p.get("y"),
+            "x_percent": position_percent(p, self.runtime.model["floors"], "x"),
+            "y_percent": position_percent(p, self.runtime.model["floors"], "y"),
+            **{
+                key: p.get(key)
+                for key in (
+                    "floor_id",
+                    "area_id",
+                    "age",
+                    "contributors",
+                    "uncertainty",
+                    "map_revision",
+                    "outside_map",
+                    "tracking_state",
+                    "walls_used",
+                    "wall_loss_max",
+                    "recovery_updates",
+                )
+            },
         }

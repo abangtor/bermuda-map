@@ -40,7 +40,10 @@ class SensorTests(unittest.TestCase):
         entity.DeviceInfo = lambda **kwargs: kwargs
         entity.EntityCategory = NS(DIAGNOSTIC="diagnostic")
         registry = NS(
-            async_get_entity_id=Mock(), async_get=Mock(), async_update_entity=Mock()
+            async_get_entity_id=Mock(),
+            async_get=Mock(),
+            async_update_entity=Mock(),
+            async_remove=Mock(),
         )
         er = ModuleType("homeassistant.helpers.entity_registry")
         er.async_get = lambda hass: registry
@@ -77,6 +80,26 @@ class SensorTests(unittest.TestCase):
                     config_entry_id="entry", disabled_by=Disabler.INTEGRATION
                 ),
             }
+            registered["renamed_old_x"] = NS(
+                config_entry_id="entry", disabled_by=Disabler.USER
+            )
+            registered["entry_removed_y_percent"] = NS(
+                config_entry_id="entry", disabled_by=Disabler.INTEGRATION
+            )
+            registered["other_platform_x_percent"] = NS(
+                config_entry_id="entry", disabled_by=None
+            )
+            for uid, item in registered.items():
+                item.domain = "sensor"
+                item.platform = "bermuda_map"
+                item.unique_id = uid
+                item.entity_id = uid
+            registered["renamed_old_x"].unique_id = "entry_old_x_percent"
+            registered["other_platform_x_percent"].unique_id = "entry_other_x_percent"
+            registered["other_platform_x_percent"].platform = "another_platform"
+            er.async_entries_for_config_entry = lambda reg, eid: [
+                item for item in registered.values() if item.config_entry_id == eid
+            ]
             registry.async_get_entity_id.side_effect = (
                 lambda domain, platform, uid: uid if uid in registered else None
             )
@@ -91,12 +114,50 @@ class SensorTests(unittest.TestCase):
             add = Mock()
             asyncio.run(module.async_setup_entry(object(), entry, add))
             entities = add.call_args.args[0]
-            self.assertEqual(len(entities), 6)
+            self.assertEqual(len(entities), 4)
             self.assertTrue(
                 all(e._attr_entity_registry_enabled_default for e in entities)
             )
             registry.async_update_entity.assert_called_once_with(
                 "entry_a_position", disabled_by=None
+            )
+            self.assertEqual(
+                {call.args[0] for call in registry.async_remove.call_args_list},
+                {"entry_a_x_percent", "renamed_old_x", "entry_removed_y_percent"},
+            )
+            self.assertEqual(
+                set(module.OUTPUTS), {"position", "area", "quality", "uncertainty"}
+            )
+            runtime.model["floors"] = [{"id": "ground", "width": 10, "height": 20}]
+            runtime.position_for = Mock(
+                return_value={
+                    "status": "tracking",
+                    "floor_id": "ground",
+                    "x": -10,
+                    "y": 40,
+                }
+            )
+            position = next(e for e in entities if e.kind == "position")
+            attributes = position.extra_state_attributes
+            self.assertEqual(
+                [attributes[k] for k in ("x", "y", "x_percent", "y_percent")],
+                [-10, 40, -100, 200],
+            )
+            runtime.position_for.assert_called_once_with("a")
+            runtime.position_for.return_value = {
+                "status": "stale",
+                "x": None,
+                "y": None,
+                "floor_id": "ground",
+            }
+            self.assertIsNone(position.extra_state_attributes["x_percent"])
+            self.assertIsNone(position.extra_state_attributes["y_percent"])
+            self.assertTrue(
+                all(
+                    e.extra_state_attributes is None
+                    for e in entities
+                    if e.kind != "position"
+                )
             )
             queried = [c.args[2] for c in registry.async_get_entity_id.call_args_list]
             self.assertNotIn("entry_b_position", queried)
@@ -107,7 +168,7 @@ class SensorTests(unittest.TestCase):
             runtime.model["targets"].append({"id": "b", "name": "Synthetic B"})
             listener()
             self.assertEqual(add.call_count, 2)
-            self.assertEqual(len(add.call_args.args[0]), 6)
+            self.assertEqual(len(add.call_args.args[0]), 4)
             self.assertEqual(
                 registry.async_update_entity.call_args.args, ("entry_b_position",)
             )

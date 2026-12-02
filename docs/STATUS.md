@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev.18
+# Implementation status — 0.1.0-dev.19
 
 ## Implemented in source (not a live-HA acceptance claim)
 
@@ -13,6 +13,17 @@
 - [x] W5: multiple floors, explicit and calibrated automatic-floor modes, shared-renderer
   bundled dashboard card, health/RSSI matrix, privacy-safe diagnostics, English strings.
 - [x] W6 preparation: integration ZIP includes backend, translations, branding and all JS modules.
+
+## Position percentage attributes in dev.19
+
+- Four outputs per selected target: Position, Area, Quality and Uncertainty. Position
+  includes numeric x_percent/y_percent beside existing metre-based x/y attributes, using
+  the same position snapshot and existing unclamped conversion/null semantics.
+- Upgrade removes only this platform/config entry's legacy percentage registry entries,
+  including renamed, disabled and deselected targets. No Recorder purge or automation
+  rewriting; operators must update references to the Position attributes.
+- 43 focused checks pass, including platform checks for scoped cleanup, preserved unrelated entities, unchanged
+  sensor defaults, negative/>100 percentages and absent coordinates. No live deployment.
 
 ## Selected-beacon sensor defaults in dev.18
 
